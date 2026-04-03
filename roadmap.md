@@ -11,7 +11,7 @@ The data layer. Nothing else works without this.
 - [ ] Onboarding wizard (connect AWS credentials, map services, verify data flows)
 - [ ] Dashboard v1: cost-by-service breakdown, time-series trends
 - [ ] Commit → service mapping (analyze git history, link commits to services via repo path patterns)
-- [ ] Dashboard v1.1: commit attribution view (click a cost spike → see which commits caused it)
+- [ ] Dashboard1 v1.1: commit attribution view (click a cost spike → see which commits caused it)
 
 **Exit criteria:** A user can connect their AWS account, define services, and see cost-by-service with commit attribution in the dashboard.
 
