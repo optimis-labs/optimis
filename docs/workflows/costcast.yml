@@ -1,0 +1,27 @@
+name: CostCast
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+jobs:
+  cost-estimate:
+    name: Estimate cost impact
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # full history needed for git diff
+
+      - name: Run CostCast
+        uses: bsinek/yc-2026/action@mvp
+        with:
+          api_url: ${{ vars.COSTCAST_API_URL }}
+          api_key: ${{ secrets.COSTCAST_API_KEY }}
+          threshold_pct: "10"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

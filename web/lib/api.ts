@@ -1,0 +1,110 @@
+const BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+
+async function req<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${BASE}/api/v1${path}`, {
+    ...init,
+    headers: { "Content-Type": "application/json", ...init?.headers },
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`API ${path} → ${res.status}: ${text}`);
+  }
+  return res.json() as Promise<T>;
+}
+
+// ── Types ──────────────────────────────────────────────────────────────────
+
+export interface Service {
+  id: string;
+  name: string;
+  team: string;
+  repo_paths: string[];
+  aws_tags: Record<string, string>[];
+  cost_baseline: number | null;
+  created_at: string;
+}
+
+export interface ServiceCostSummary {
+  service_id: string;
+  service_name: string;
+  team: string;
+  total_usd: number;
+  prev_total_usd: number;
+  pct_change: number;
+  sparkline: number[];
+}
+
+export interface ServiceCostDetail {
+  service_id: string;
+  service_name: string;
+  time_series: { date: string; amount_usd: number }[];
+  resource_breakdown: { resource_type: string; total_usd: number }[];
+  cost_baseline: number | null;
+}
+
+export interface CommitWithChange {
+  sha: string;
+  author: string;
+  repo: string;
+  branch: string;
+  pr_number: number | null;
+  merged_at: string | null;
+  message: string;
+  service_id: string;
+  change_type: string;
+  estimated_delta_usd: number | null;
+  confidence: string | null;
+  files_changed: string[];
+}
+
+export interface PREstimate {
+  id: number;
+  repo: string;
+  pr_number: number;
+  total_delta_usd: number | null;
+  gate_status: string;
+  comment_posted: boolean;
+  estimated_at: string;
+  actual_delta_usd: number | null;
+}
+
+export interface ServiceCreate {
+  id: string;
+  name: string;
+  team: string;
+  repo_paths: string[];
+  aws_tags: Record<string, string>[];
+}
+
+// ── API client ─────────────────────────────────────────────────────────────
+
+export const api = {
+  services: {
+    list: () => req<Service[]>("/services"),
+    get: (id: string) => req<Service>(`/services/${id}`),
+    create: (body: ServiceCreate) =>
+      req<Service>("/services", { method: "POST", body: JSON.stringify(body) }),
+    update: (id: string, body: Partial<ServiceCreate>) =>
+      req<Service>(`/services/${id}`, { method: "PUT", body: JSON.stringify(body) }),
+    delete: (id: string) =>
+      req<void>(`/services/${id}`, { method: "DELETE" }),
+  },
+  costs: {
+    overview: (range = "30d") => req<ServiceCostSummary[]>(`/costs?range=${range}`),
+    detail: (serviceId: string, range = "30d") =>
+      req<ServiceCostDetail>(`/costs/${serviceId}?range=${range}`),
+  },
+  commits: {
+    list: (params: { service_id?: string; from?: string; to?: string } = {}) => {
+      const qs = new URLSearchParams(
+        Object.fromEntries(Object.entries(params).filter(([, v]) => v != null)) as Record<string, string>
+      ).toString();
+      return req<CommitWithChange[]>(`/commits${qs ? `?${qs}` : ""}`);
+    },
+  },
+  estimates: {
+    list: (repo?: string) =>
+      req<PREstimate[]>(`/estimates${repo ? `?repo=${encodeURIComponent(repo)}` : ""}`),
+  },
+};
