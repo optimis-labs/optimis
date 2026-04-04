@@ -1,13 +1,10 @@
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query, Security
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy.orm import Session
+from supabase import Client
 
 from app.config import settings
 from app.database import get_db
-from app.models.pr_estimate import PREstimate
-from app.models.service_change import ServiceChange
-from app.models.commit import Commit
 from app.schemas.estimate import EstimateRequest, EstimateResponse, PREstimateOut
 from app.services.estimation import estimate_services
 
@@ -24,32 +21,23 @@ def _verify_api_key(creds: HTTPAuthorizationCredentials | None = Security(bearer
 @router.post("/estimate", response_model=EstimateResponse)
 def estimate(
     body: EstimateRequest,
-    db: Session = Depends(get_db),
+    db: Client = Depends(get_db),
     _: str = Depends(_verify_api_key),
 ):
     service_estimates, total_delta, gate_status = estimate_services(
         db, body.changed_files, body.threshold_pct
     )
 
-    # Upsert PR estimate record
-    existing = (
-        db.query(PREstimate)
-        .filter(PREstimate.repo == body.repo, PREstimate.pr_number == body.pr_number)
-        .first()
-    )
-    if existing:
-        existing.total_delta_usd = total_delta
-        existing.gate_status = gate_status
-        existing.estimated_at = datetime.now(timezone.utc)
-    else:
-        record = PREstimate(
-            repo=body.repo,
-            pr_number=body.pr_number,
-            total_delta_usd=total_delta,
-            gate_status=gate_status,
-        )
-        db.add(record)
-    db.commit()
+    db.table("pr_estimates").upsert(
+        {
+            "repo": body.repo,
+            "pr_number": body.pr_number,
+            "total_delta_usd": total_delta,
+            "gate_status": gate_status,
+            "estimated_at": datetime.now(timezone.utc).isoformat(),
+        },
+        on_conflict="repo,pr_number",
+    ).execute()
 
     return EstimateResponse(
         repo=body.repo,
@@ -62,8 +50,9 @@ def estimate(
 
 
 @router.get("/estimates", response_model=list[PREstimateOut])
-def list_estimates(repo: str | None = Query(None), db: Session = Depends(get_db)):
-    q = db.query(PREstimate)
+def list_estimates(repo: str | None = Query(None), db: Client = Depends(get_db)):
+    q = db.table("pr_estimates").select("*")
     if repo:
-        q = q.filter(PREstimate.repo == repo)
-    return q.order_by(PREstimate.estimated_at.desc()).limit(100).all()
+        q = q.eq("repo", repo)
+    res = q.order("estimated_at", desc=True).limit(100).execute()
+    return res.data

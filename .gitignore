@@ -1,1 +1,13 @@
 .vercel
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Supabase CLI local dev
+supabase/.branches
+supabase/.temp
+
+# Agent skills (local tooling, not source code)
+.agents/
+skills-lock.json

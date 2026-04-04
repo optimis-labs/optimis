@@ -1,21 +1,12 @@
-from contextlib import asynccontextmanager
-
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.routes import services, costs, commits, estimates, ingest
 
-
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    yield
-
-
 app = FastAPI(
     title="CostCast API",
     version="0.1.0",
     description="Cloud cost attribution platform — ties infrastructure costs to code changes.",
-    lifespan=lifespan,
 )
 
 app.add_middleware(

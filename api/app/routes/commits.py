@@ -1,10 +1,8 @@
 from datetime import date
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy.orm import Session
+from supabase import Client
 
 from app.database import get_db
-from app.models.commit import Commit
-from app.models.service_change import ServiceChange
 from app.schemas.commit import CommitWithChange
 
 router = APIRouter(tags=["commits"])
@@ -15,39 +13,45 @@ def list_commits(
     service_id: str | None = Query(None),
     from_date: date | None = Query(None, alias="from"),
     to_date: date | None = Query(None, alias="to"),
-    db: Session = Depends(get_db),
+    db: Client = Depends(get_db),
 ):
-    q = (
-        db.query(Commit, ServiceChange)
-        .join(ServiceChange, ServiceChange.commit_sha == Commit.sha)
+    # Fetch service_changes with embedded commit data
+    q = db.table("service_changes").select(
+        "service_id, files_changed, change_type, estimated_delta_usd, confidence, "
+        "commits(sha, author, repo, branch, pr_number, merged_at, message)"
     )
-
     if service_id:
-        q = q.filter(ServiceChange.service_id == service_id)
-    if from_date:
-        q = q.filter(Commit.merged_at >= from_date)
-    if to_date:
-        q = q.filter(Commit.merged_at <= to_date)
+        q = q.eq("service_id", service_id)
 
-    rows = q.order_by(Commit.merged_at.desc()).limit(200).all()
+    rows = q.execute().data
 
+    # Filter on commit date in Python (PostgREST embedded filtering is limited)
     result = []
-    for commit, change in rows:
+    for row in rows:
+        commit = row.get("commits")
+        if not commit:
+            continue
+        if from_date and commit.get("merged_at") and commit["merged_at"][:10] < str(from_date):
+            continue
+        if to_date and commit.get("merged_at") and commit["merged_at"][:10] > str(to_date):
+            continue
         result.append(
             CommitWithChange(
-                sha=commit.sha,
-                author=commit.author,
-                repo=commit.repo,
-                branch=commit.branch,
-                pr_number=commit.pr_number,
-                merged_at=commit.merged_at,
-                message=commit.message,
-                service_id=change.service_id,
-                change_type=change.change_type,
-                estimated_delta_usd=float(change.estimated_delta_usd) if change.estimated_delta_usd else None,
-                confidence=change.confidence,
-                files_changed=change.files_changed or [],
+                sha=commit["sha"],
+                author=commit["author"],
+                repo=commit["repo"],
+                branch=commit["branch"],
+                pr_number=commit.get("pr_number"),
+                merged_at=commit.get("merged_at"),
+                message=commit["message"],
+                service_id=row["service_id"],
+                change_type=row["change_type"],
+                estimated_delta_usd=float(row["estimated_delta_usd"]) if row.get("estimated_delta_usd") else None,
+                confidence=row.get("confidence"),
+                files_changed=row.get("files_changed") or [],
             )
         )
 
-    return result
+    # Sort by merged_at desc, limit 200
+    result.sort(key=lambda x: x.merged_at or "", reverse=True)
+    return result[:200]
