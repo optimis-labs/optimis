@@ -24,7 +24,7 @@ export function Sparkline({ data, color = "#7c3aed" }: SparklineProps) {
           content={({ active, payload }) =>
             active && payload?.length ? (
               <div className="bg-white border border-zinc-200 rounded px-2 py-1 text-xs shadow">
-                ${payload[0].value?.toFixed(0)}
+                ${Number(payload[0].value ?? 0).toFixed(0)}
               </div>
             ) : null
           }

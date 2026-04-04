@@ -119,9 +119,9 @@ export default function ServiceDetailPage({ params }: { params: Promise<{ id: st
             </defs>
             <CartesianGrid strokeDasharray="3 3" stroke="#f4f4f5" />
             <XAxis dataKey="date" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} interval="preserveStartEnd" />
-            <YAxis tickFormatter={v => `$${v.toFixed(0)}`} tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
+            <YAxis tickFormatter={(v: number) => `$${v.toFixed(0)}`} tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
             <Tooltip
-              formatter={(v: number) => [fmt$(v, 2), "Daily cost"]}
+              formatter={(v) => [fmt$(Number(v), 2), "Daily cost"]}
               contentStyle={{ fontSize: 12, borderRadius: 8, border: "1px solid #e4e4e7" }}
             />
             <Area
@@ -148,9 +148,9 @@ export default function ServiceDetailPage({ params }: { params: Promise<{ id: st
           <h2 className="text-sm font-semibold text-zinc-900 mb-4">Resource Breakdown</h2>
           <ResponsiveContainer width="100%" height={160}>
             <BarChart data={detail.resource_breakdown} layout="vertical">
-              <XAxis type="number" tickFormatter={v => `$${v.toFixed(0)}`} tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
+              <XAxis type="number" tickFormatter={(v: number) => `$${v.toFixed(0)}`} tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
               <YAxis dataKey="resource_type" type="category" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} width={52} />
-              <Tooltip formatter={(v: number) => [fmt$(v, 2), ""]} contentStyle={{ fontSize: 12, borderRadius: 8, border: "1px solid #e4e4e7" }} />
+              <Tooltip formatter={(v) => [fmt$(Number(v), 2), ""]} contentStyle={{ fontSize: 12, borderRadius: 8, border: "1px solid #e4e4e7" }} />
               <Bar dataKey="total_usd" radius={[0, 4, 4, 0]}>
                 {detail.resource_breakdown.map(r => (
                   <Cell key={r.resource_type} fill={RESOURCE_COLORS[r.resource_type] ?? "#a1a1aa"} />
