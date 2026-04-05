@@ -44,10 +44,9 @@ The primary user-facing product. A full-stack web app for cost visibility and at
 
 ## Tech Stack
 
-TBD. Likely candidates:
-- **Frontend:** Next.js + TypeScript
-- **Backend:** Node.js or Python API
-- **Database:** PostgreSQL (structured data) + time-series store for cost data (TimescaleDB or just Postgres with proper indexing)
+- **Frontend:** Next.js 15 (App Router) + TypeScript, deployed to Vercel
+- **Backend:** FastAPI (Python), deployed to Vercel as `experimentalServices` alongside the web app
+- **Database:** PostgreSQL on Supabase (`fvhgggxkmcgdvnsereij`, us-east-1); accessed via supabase-py v2 (PostgREST over HTTPS)
 - **Auth:** TBD — needs multi-user, team-based access
 
 ## Open Questions

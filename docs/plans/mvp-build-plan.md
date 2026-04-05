@@ -7,9 +7,9 @@ Building a working demo of CostCast — a cloud cost attribution platform. Two s
 **Architecture:** FastAPI backend (the platform) + Next.js frontend (a client) + GitHub Action (a client). The API is the single source of truth.
 
 ```
-Dashboard (Next.js/Vercel) ──▶ CostCast API (FastAPI/Railway) ◀── GitHub Action (in CI)
+Dashboard (Next.js/Vercel) ──▶ CostCast API (FastAPI/Vercel) ◀── GitHub Action (in CI)
                                         │
-                                   PostgreSQL (Neon)
+                                   PostgreSQL (Supabase)
 ```
 
 **Security model:** Customer code never leaves their CI. The GitHub Action sends only file paths + change classifications to the API. No source code.
@@ -20,11 +20,11 @@ Dashboard (Next.js/Vercel) ──▶ CostCast API (FastAPI/Railway) ◀── Gi
 
 | Layer | Choice |
 |-------|--------|
-| Backend API | FastAPI, SQLAlchemy 2.0, Alembic, Pydantic v2, Python 3.12 |
-| Database | PostgreSQL on Neon |
+| Backend API | FastAPI, supabase-py v2, Alembic (migrations only), Pydantic v2, Python 3.12 |
+| Database | PostgreSQL on Supabase (`fvhgggxkmcgdvnsereij`, us-east-1) |
 | Frontend | Next.js 15 (App Router), TypeScript, Tailwind, shadcn/ui, Recharts |
 | GitHub Action | TypeScript, Node20, @actions/core, @actions/github |
-| API deploy | Railway |
+| API deploy | Vercel (experimentalServices, alongside web) |
 | Frontend deploy | Vercel |
 | Python tooling | uv + pyproject.toml |
 
@@ -38,13 +38,13 @@ yc-2026/
 │   ├── app/
 │   │   ├── __init__.py
 │   │   ├── main.py                   # FastAPI app, CORS, lifespan
-│   │   ├── config.py                 # Settings (DATABASE_URL, etc.)
-│   │   ├── database.py               # SQLAlchemy engine + session
-│   │   ├── models/                   # SQLAlchemy models (5 tables)
+│   │   ├── config.py                 # Settings (SUPABASE_URL, SUPABASE_SERVICE_KEY, etc.)
+│   │   ├── database.py               # supabase-py client (PostgREST over HTTPS)
+│   │   ├── models/                   # SQLAlchemy models (used by Alembic migrations only)
 │   │   ├── schemas/                  # Pydantic request/response schemas
 │   │   ├── routes/                   # API endpoints
 │   │   └── services/                 # Business logic
-│   ├── alembic/                      # Migrations
+│   ├── alembic/                      # Migrations (run locally via DATABASE_URL_DIRECT)
 │   ├── seed/                         # Seed data (Acme Corp demo)
 │   ├── tests/
 │   ├── pyproject.toml
@@ -132,7 +132,7 @@ yc-2026/
 
 ## API Endpoints
 
-All prefixed `/api/v1`.
+All prefixed `/v1` in the FastAPI app. Vercel strips the `/api` routePrefix before forwarding, so the public URL is `https://yc-2026-three.vercel.app/api/v1` → routes to FastAPI at `/v1`.
 
 | Method | Path | Purpose |
 |--------|------|---------|
@@ -157,15 +157,15 @@ All prefixed `/api/v1`.
 **Block 1: Project scaffold**
 - [ ] Initialize FastAPI project in `api/` with pyproject.toml
 - [ ] Initialize Next.js project in `web/` with Tailwind + shadcn/ui
-- [ ] Set up Neon database, configure connection
-- [ ] SQLAlchemy models for all 5 tables
-- [ ] Alembic init + first migration
+- [ ] Set up Supabase project, configure SUPABASE_URL + SUPABASE_SERVICE_KEY
+- [ ] SQLAlchemy models for all 5 tables (used only for Alembic migrations)
+- [ ] Alembic init + first migration (run locally via DATABASE_URL_DIRECT)
 - [ ] `.env.example` for both api/ and web/
 
 **Block 2: Seed data**
 - [ ] Acme Corp demo: 4 services, 90 days cost records, ~50 commits, service_changes
 - [ ] Seed script that populates everything
-- [ ] Verify: `alembic upgrade head && python -m seed.seed` works
+- [ ] Verify: `alembic upgrade head` (local, via DATABASE_URL_DIRECT) && `python -m seed.seed` works
 
 **Block 3: Core API routes**
 - [ ] Services CRUD
@@ -204,7 +204,7 @@ All prefixed `/api/v1`.
 - [ ] Test end-to-end: open PR in test repo → action runs → comment appears → shows in dashboard
 - [ ] CUR ingestion endpoint (POST /ingest) — ready for real data
 - [ ] Spike detection on charts (highlight anomalies, link to commits)
-- [ ] Deploy: API to Railway, web to Vercel
+- [ ] Deploy: both API (FastAPI) and web (Next.js) to Vercel as `experimentalServices` on project `yc-2026`
 
 ---
 
