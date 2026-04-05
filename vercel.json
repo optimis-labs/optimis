@@ -1,12 +1,8 @@
 {
   "experimentalServices": {
-    "landing": {
-      "entrypoint": "landing",
-      "routePrefix": "/"
-    },
     "web": {
       "entrypoint": "web",
-      "routePrefix": "/dashboard"
+      "routePrefix": "/"
     },
     "api": {
       "entrypoint": "api",
