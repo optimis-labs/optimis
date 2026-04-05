@@ -1,8 +1,9 @@
 {
-  "buildCommand": "cd web && npm install && npm run build",
-  "outputDirectory": "web/.next",
-  "framework": "nextjs",
   "experimentalServices": {
+    "web": {
+      "entrypoint": "web",
+      "routePrefix": "/"
+    },
     "api": {
       "entrypoint": "api",
       "routePrefix": "/api"
