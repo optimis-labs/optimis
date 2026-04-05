@@ -17,11 +17,11 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.include_router(services.router, prefix="/api/v1")
-app.include_router(costs.router, prefix="/api/v1")
-app.include_router(commits.router, prefix="/api/v1")
-app.include_router(estimates.router, prefix="/api/v1")
-app.include_router(ingest.router, prefix="/api/v1")
+app.include_router(services.router, prefix="/v1")
+app.include_router(costs.router, prefix="/v1")
+app.include_router(commits.router, prefix="/v1")
+app.include_router(estimates.router, prefix="/v1")
+app.include_router(ingest.router, prefix="/v1")
 
 
 @app.get("/health")
