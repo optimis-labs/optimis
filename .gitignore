@@ -8,6 +8,10 @@
 supabase/.branches
 supabase/.temp
 
+# Landing page build artifacts
+landing/node_modules/
+landing/dist/
+
 # Agent skills (local tooling, not source code)
 .agents/
 skills-lock.json
