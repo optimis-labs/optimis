@@ -1,22 +1,22 @@
-name: CostCast
+name: Optimis
 description: Estimate the cost impact of a pull request and post a comment.
-author: CostCast
+author: Optimis
 
 inputs:
   api_url:
-    description: CostCast API base URL (e.g. https://api.costcast.io)
+    description: Optimis API base URL (e.g. https://api.optimis.io)
     required: true
   api_key:
-    description: CostCast API key
+    description: Optimis API key
     required: true
   threshold_pct:
     description: Cost increase threshold (%) that triggers a gate failure
     required: false
     default: "10"
-  costcast_config:
-    description: Path to .costcast.yml config file
+  optimis_config:
+    description: Path to .optimis.yml config file
     required: false
-    default: ".costcast.yml"
+    default: ".optimis.yml"
 
 outputs:
   total_delta_usd:

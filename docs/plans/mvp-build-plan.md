@@ -1,13 +1,13 @@
-# CostCast MVP — 2-Day Build Plan
+# Optimis MVP — 2-Day Build Plan
 
 ## Context
 
-Building a working demo of CostCast — a cloud cost attribution platform. Two surfaces: (1) dashboard showing cost-by-service with commit attribution, and (2) GitHub Action that estimates cost impact on PRs. All development uses seed data (no real AWS account). Claude is building this in ~2 days.
+Building a working demo of Optimis — a cloud cost attribution platform. Two surfaces: (1) dashboard showing cost-by-service with commit attribution, and (2) GitHub Action that estimates cost impact on PRs. All development uses seed data (no real AWS account). Claude is building this in ~2 days.
 
 **Architecture:** FastAPI backend (the platform) + Next.js frontend (a client) + GitHub Action (a client). The API is the single source of truth.
 
 ```
-Dashboard (Next.js/Vercel) ──▶ CostCast API (FastAPI/Vercel) ◀── GitHub Action (in CI)
+Dashboard (Next.js/Vercel) ──▶ Optimis API (FastAPI/Vercel) ◀── GitHub Action (in CI)
                                         │
                                    PostgreSQL (Supabase)
 ```
@@ -192,7 +192,7 @@ All prefixed `/v1` in the FastAPI app. Vercel strips the `/api` routePrefix befo
 **Block 6: GitHub Action**
 - [ ] `action/action.yml` + TypeScript scaffold
 - [ ] Diff parser (git diff → changed file paths)
-- [ ] Service mapper (read .costcast.yml, match paths)
+- [ ] Service mapper (read .optimis.yml, match paths)
 - [ ] Change classifier (infra/application/config/mixed)
 - [ ] API client (POST metadata to /estimate)
 - [ ] PR comment formatter + poster

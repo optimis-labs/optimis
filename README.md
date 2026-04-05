@@ -1,4 +1,4 @@
-# CostCast
+# Optimis
 
 Cloud cost attribution platform — ties AWS infrastructure costs to the code changes that caused them. Estimates cost impact before code ships.
 
@@ -163,4 +163,4 @@ yc-2026/
 | Variable | Required | Default | Description |
 |---|---|---|---|
 | `NEXT_PUBLIC_API_URL` | yes | `http://localhost:8000` | URL of the FastAPI backend |
-| `COSTCAST_API_KEY` | no | `dev-secret-key` | Passed to ingest webhook calls |
+| `OPTIMIS_API_KEY` | no | `dev-secret-key` | Passed to ingest webhook calls |

@@ -1,4 +1,4 @@
-# CostCast Intelligence Brief
+# Optimis Intelligence Brief
 *Compiled from exported Claude conversations and PRD — April 2026*
 
 ---
@@ -26,7 +26,7 @@
 **Rationale:** Large enterprises (State Farm, IBM) have dedicated FinOps teams, Datadog, CloudWatch, and custom dashboards — they patch attribution gaps with people and process. Small startups get free cloud credits and don't feel billing pain early enough to buy. Midsize companies feel behavioral cost impact but lack the resources to build attribution tooling in-house. A YC founder explicitly said he just "taps the engineer on the shoulder" when a bill spikes, which is why startups are not the customer.
 
 ### Decision 6: Engineering teams are the primary buyer, not FinOps / Finance
-**What was decided:** CostCast is positioned as a developer tool, targeting backend engineers and DevOps engineers, not FinOps analysts or CFOs.
+**What was decided:** Optimis is positioned as a developer tool, targeting backend engineers and DevOps engineers, not FinOps analysts or CFOs.
 **Rationale:** The pain is felt during code review and deployment, not during monthly finance reviews. The intervention point (PR) is inside the engineering workflow. The PRD codifies this with backend engineers and DevOps engineers as primary users, with engineering managers as secondary stakeholders.
 
 ### Decision 7: MVP narrowed to three behavioral pattern detectors, AWS only, Python and Node.js
@@ -172,7 +172,7 @@
 **Current tools:** Not specified
 **What's missing:** No IaC or runtime tool shows unit economics at scale
 **Buying signal:** Implicit — this framing resonated strongly enough that Claude flagged it as the strongest signal in the dataset
-**Note:** This framing was ultimately not pursued as the product direction — CostCast focused on CI/CD behavioral attribution instead. The Ben/Evis "scaling simulator" idea is an unresolved alternate product direction targeting founders and CTOs.
+**Note:** This framing was ultimately not pursued as the product direction — Optimis focused on CI/CD behavioral attribution instead. The Ben/Evis "scaling simulator" idea is an unresolved alternate product direction targeting founders and CTOs.
 
 ---
 
@@ -224,12 +224,12 @@ No prototype or technical test was performed. The requirement depends on what pe
 The PRD mentions a configurable threshold and a "pass/fail with PR comment" but does not define what happens when the engineer believes the estimate is wrong, or when the cost is considered acceptable by the team. The override UX is partially visible in wireframes but not specified in the PRD.
 
 **Q9: Is the cost model the same for all teams, or configurable?**
-The MVP explicitly excludes "custom cost model configuration (teams use CostCast's default model in MVP)." But interviews suggest cost norms vary enormously by company size, cloud usage profile, and business context. A $340 PR-level cost delta is noise at IBM and catastrophic at a 10-person startup. Does a single default model produce signals that are actually useful across this range?
+The MVP explicitly excludes "custom cost model configuration (teams use Optimis's default model in MVP)." But interviews suggest cost norms vary enormously by company size, cloud usage profile, and business context. A $340 PR-level cost delta is noise at IBM and catastrophic at a 10-person startup. Does a single default model produce signals that are actually useful across this range?
 
 **Q10: Does the product create blame dynamics that drive non-adoption?**
 If a PR comment says "this change increases cost by X% and was authored by @engineer," that's a potential blame-by-attribution mechanism in team environments. The PRD does not address the human dynamics of surfacing cost attribution at the PR level. Donovan's warning about prioritizing output quality over cost is relevant here.
 
-**Q11: How does CostCast stay relevant as AI coding tools generate code automatically?**
+**Q11: How does Optimis stay relevant as AI coding tools generate code automatically?**
 If tools like Cursor and Copilot are generating increasing fractions of code, the behavioral cost patterns may emerge from AI-generated code that no individual engineer "authored." The inline IDE model assumes a human is writing code and can respond to feedback. This assumption may erode.
 
 ---
@@ -285,7 +285,7 @@ The core differentiator — runtime behavioral cost attribution — requires eit
 **What emerged:** The team converged on the insight that Infracost only sees IaC files and misses 80-99% of actual runtime costs (OpenAI API calls, database query patterns, S3 storage behavior, third-party SaaS). The product was positioned as "Infracost for application code" — reading actual Python/Node.js application code and estimating runtime cost at the function level, including external API calls and usage-based costs.
 **What was still unresolved:** The technical implementation — how to actually connect code behavior to cost impact at runtime — was the open question that closed this phase of the conversation. Static code analysis can detect patterns but cannot predict actual usage without production traffic data.
 
-### Phase 4: CI/CD behavioral cost attribution — CostCast's final positioning (March 2026)
+### Phase 4: CI/CD behavioral cost attribution — Optimis's final positioning (March 2026)
 **What they landed on:** The core differentiating insight was sharpened to: "Attributing runtime cost changes to the specific code behavior that caused them, not just infrastructure definition changes." The product moved from the IDE-only framing to a CI/CD-first model: the CI gate blocks PRs when behavioral cost regression exceeds a threshold, and the PR report maps specific code changes to cost deltas. The IDE plugin (F1) is retained but the CI gate and PR report are the primary surfaces.
 **Why this direction:** This is the layer where no existing tool operates. The Donovan warning still applies (will engineers act on this?), but the technical gap is genuine and the intervention point (PR) is where engineering decisions get peer-reviewed, which gives it more organizational leverage than an individual IDE warning.
 

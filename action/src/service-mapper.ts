@@ -1,7 +1,7 @@
 import * as fs from "fs";
 import * as yaml from "js-yaml";
 
-export interface CostcastConfig {
+export interface OptimisConfig {
   services: {
     id: string;
     name?: string;
@@ -15,14 +15,14 @@ export interface ServiceMatch {
   matched_paths: string[];
 }
 
-export function loadConfig(configPath: string): CostcastConfig | null {
+export function loadConfig(configPath: string): OptimisConfig | null {
   if (!fs.existsSync(configPath)) return null;
-  return yaml.load(fs.readFileSync(configPath, "utf8")) as CostcastConfig;
+  return yaml.load(fs.readFileSync(configPath, "utf8")) as OptimisConfig;
 }
 
 export function mapFilesToServices(
   filePaths: string[],
-  config: CostcastConfig
+  config: OptimisConfig
 ): Map<string, string[]> {
   const result = new Map<string, string[]>();
 

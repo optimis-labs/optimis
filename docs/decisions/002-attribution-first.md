@@ -5,7 +5,7 @@
 
 ## Context
 
-CostCast has two value propositions:
+Optimis has two value propositions:
 1. **Attribution** (forensic) — trace cost changes back to specific commits and services
 2. **Pre-deployment estimation** (preventive) — predict cost impact before code ships
 

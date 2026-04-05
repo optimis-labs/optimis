@@ -1,4 +1,4 @@
-# CostCast
+# Optimis
 
 Cloud cost attribution platform that ties infrastructure costs to the code changes that caused them. Uses real billing data to estimate cost impact before code ships.
 

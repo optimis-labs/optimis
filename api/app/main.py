@@ -4,7 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.routes import services, costs, commits, estimates, ingest
 
 app = FastAPI(
-    title="CostCast API",
+    title="Optimis API",
     version="0.1.0",
     description="Cloud cost attribution platform — ties infrastructure costs to code changes.",
 )

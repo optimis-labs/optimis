@@ -5,7 +5,7 @@
 
 ## Context
 
-Should CostCast support multiple cloud providers at launch?
+Should Optimis support multiple cloud providers at launch?
 
 ## Decision
 

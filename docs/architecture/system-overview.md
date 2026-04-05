@@ -1,6 +1,6 @@
 # System Overview
 
-CostCast has three components and a shared data layer. The dashboard is the primary product surface. The CI/CD integration is the core engine. The IDE extension is deferred.
+Optimis has three components and a shared data layer. The dashboard is the primary product surface. The CI/CD integration is the core engine. The IDE extension is deferred.
 
 ```
 ┌─────────────────────────────────────────────────────────────┐

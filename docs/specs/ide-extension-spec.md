@@ -30,7 +30,7 @@ After Phase 2 is live and we have data on:
 If built, the IDE extension would:
 - Run on file save (debounced)
 - Diff current file against last committed version
-- Send diff to the same CostCast estimation API used by CI/CD
+- Send diff to the same Optimis estimation API used by CI/CD
 - Display inline annotation: "auth-service: +$142/month at current traffic"
 - Highlight lines that contribute to cost changes
 - Link to dashboard for full service cost context

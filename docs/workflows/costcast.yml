@@ -1,4 +1,4 @@
-name: CostCast
+name: Optimis
 
 on:
   pull_request:
@@ -17,11 +17,11 @@ jobs:
         with:
           fetch-depth: 0  # full history needed for git diff
 
-      - name: Run CostCast
+      - name: Run Optimis
         uses: bsinek/yc-2026/action@mvp
         with:
-          api_url: ${{ vars.COSTCAST_API_URL }}
-          api_key: ${{ secrets.COSTCAST_API_KEY }}
+          api_url: ${{ vars.OPTIMIS_API_URL }}
+          api_key: ${{ secrets.OPTIMIS_API_KEY }}
           threshold_pct: "10"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

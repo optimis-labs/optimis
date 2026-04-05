@@ -37,7 +37,7 @@ Growth features. Only after Phase 1+2 are validated.
 - [ ] IDE extension (VSCode — pre-push cost estimates using the same estimation API)
 - [ ] Slack/Teams alerts (budget threshold notifications)
 - [ ] Team-level cost dashboards (aggregate by team across services)
-- [ ] Historical attribution (backfill cost attribution for commits before CostCast was installed)
+- [ ] Historical attribution (backfill cost attribution for commits before Optimis was installed)
 - [ ] Custom cost models (let teams override default estimation logic)
 
 ## What's Explicitly Out

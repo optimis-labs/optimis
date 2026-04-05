@@ -9,7 +9,7 @@ async function run(): Promise<void> {
   const apiUrl = core.getInput("api_url", { required: true });
   const apiKey = core.getInput("api_key", { required: true });
   const thresholdPct = parseFloat(core.getInput("threshold_pct") || "10");
-  const configPath = core.getInput("costcast_config") || ".costcast.yml";
+  const configPath = core.getInput("optimis_config") || ".optimis.yml";
 
   const ctx = github.context;
   const pr = ctx.payload.pull_request;
@@ -37,7 +37,7 @@ async function run(): Promise<void> {
     return;
   }
 
-  // 2. Load .costcast.yml if present; otherwise send all files
+  // 2. Load .optimis.yml if present; otherwise send all files
   const config = loadConfig(configPath);
   let filesPayload: { path: string; change_type: string }[];
 
@@ -51,15 +51,15 @@ async function run(): Promise<void> {
       change_type: classifyFile(f.path),
     }));
   } else {
-    core.info(".costcast.yml not found — sending all changed files to API for service matching.");
+    core.info(".optimis.yml not found — sending all changed files to API for service matching.");
     filesPayload = changedFiles.map(f => ({
       path: f.path,
       change_type: classifyFile(f.path),
     }));
   }
 
-  // 3. Call CostCast API
-  core.info("Calling CostCast estimation API…");
+  // 3. Call Optimis API
+  core.info("Calling Optimis estimation API…");
   const result = await postEstimate(apiUrl, apiKey, {
     repo,
     pr_number: prNumber,
@@ -77,7 +77,7 @@ async function run(): Promise<void> {
     const octokit = github.getOctokit(token);
     const body = formatComment(result);
 
-    // Find and update existing CostCast comment, or create new one
+    // Find and update existing Optimis comment, or create new one
     const comments = await octokit.rest.issues.listComments({
       owner: ctx.repo.owner,
       repo: ctx.repo.repo,
@@ -85,7 +85,7 @@ async function run(): Promise<void> {
     });
 
     const existing = comments.data.find(c =>
-      c.body?.includes("CostCast — PR Cost Impact") && c.user?.type === "Bot"
+      c.body?.includes("Optimis — PR Cost Impact") && c.user?.type === "Bot"
     );
 
     if (existing) {
@@ -116,7 +116,7 @@ async function run(): Promise<void> {
   // 6. Fail the check if gate failed
   if (result.gate_status === "fail") {
     core.setFailed(
-      `CostCast gate failed: estimated +$${result.total_delta_usd.toFixed(0)}/mo exceeds threshold (${thresholdPct}%). Review cost impact before merging.`
+      `Optimis gate failed: estimated +$${result.total_delta_usd.toFixed(0)}/mo exceeds threshold (${thresholdPct}%). Review cost impact before merging.`
     );
   }
 }

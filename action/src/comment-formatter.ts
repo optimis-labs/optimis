@@ -13,7 +13,7 @@ export function formatComment(result: EstimateResponse): string {
     })
     .join("\n");
 
-  return `## ${gateIcon} CostCast — PR Cost Impact
+  return `## ${gateIcon} Optimis — PR Cost Impact
 
 **Estimated cost delta:** ${sign}$${Math.abs(total_delta_usd).toFixed(0)}/month
 **Gate status:** ${gateLabel}
@@ -25,6 +25,6 @@ ${services.length > 0 ? `### By Service
 ${serviceRows}` : "_No services matched changed files._"}
 
 ---
-_[CostCast](https://github.com/bsinek/yc-2026) · Based on 30-day billing baseline · Estimates are approximations_
+_[Optimis](https://github.com/bsinek/yc-2026) · Based on 30-day billing baseline · Estimates are approximations_
 `;
 }

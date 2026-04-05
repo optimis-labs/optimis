@@ -40,7 +40,7 @@ export async function postEstimate(
 
   if (!res.ok) {
     const text = await res.text();
-    throw new Error(`CostCast API error ${res.status}: ${text}`);
+    throw new Error(`Optimis API error ${res.status}: ${text}`);
   }
 
   return res.json() as Promise<EstimateResponse>;

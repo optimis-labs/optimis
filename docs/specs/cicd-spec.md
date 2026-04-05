@@ -16,7 +16,7 @@ On every PR opened against main/production:
 ## PR Comment Format
 
 ```
-## CostCast: Cost Impact Summary
+## Optimis: Cost Impact Summary
 
 | Service | Change Type | Estimated Delta | Confidence |
 |---------|------------|-----------------|------------|
@@ -37,7 +37,7 @@ A CI check (pass/fail) that evaluates whether the PR's cost impact exceeds a tea
 
 **Configuration (per-repo or per-service):**
 ```yaml
-# .costcast.yml in repo root
+# .optimis.yml in repo root
 regression_gate:
   enabled: true
   threshold_type: percentage  # or "absolute"
@@ -82,7 +82,7 @@ We do NOT need to understand the full runtime behavior of the code. We need to d
 
 ## Deployment Architecture
 
-**Recommended for MVP: Hybrid (GitHub Action → CostCast API)**
+**Recommended for MVP: Hybrid (GitHub Action → Optimis API)**
 
 ```
 Developer opens PR
@@ -93,10 +93,10 @@ GitHub Action triggers
        ▼
 Lightweight Action:
   - Computes diff
-  - Sends diff + repo metadata to CostCast API
+  - Sends diff + repo metadata to Optimis API
        │
        ▼
-CostCast API:
+Optimis API:
   - Maps files to services (from service registry)
   - Fetches billing data for affected services
   - Runs estimation logic
