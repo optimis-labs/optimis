@@ -132,7 +132,7 @@ yc-2026/
 
 ## API Endpoints
 
-All prefixed `/v1` in the FastAPI app. Vercel strips the `/api` routePrefix before forwarding, so the public URL is `https://yc-2026-three.vercel.app/api/v1` → routes to FastAPI at `/v1`.
+All prefixed `/v1` in the FastAPI app. Vercel strips the `/api` routePrefix before forwarding, so the public URL is `https://optimis-labs.vercel.app/api/v1` → routes to FastAPI at `/v1`.
 
 | Method | Path | Purpose |
 |--------|------|---------|

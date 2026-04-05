@@ -27,8 +27,8 @@ Cloud cost attribution platform — ties AWS infrastructure costs to the code ch
 ### 1. Clone
 
 ```bash
-git clone https://github.com/carlfakhir/yc-2026.git
-cd yc-2026
+git clone https://github.com/carlfakhir/optimis-labs.git
+cd optimis-labs
 ```
 
 ### 2. API
@@ -104,7 +104,7 @@ vercel env add NEXT_PUBLIC_API_URL production
 # Enter: https://your-railway-api-url.railway.app
 ```
 
-Or connect via the Vercel dashboard → Import Git Repository → `carlfakhir/yc-2026`.
+Or connect via the Vercel dashboard → Import Git Repository → `carlfakhir/optimis-labs`.
 
 ---
 
