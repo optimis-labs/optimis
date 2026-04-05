@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  basePath: process.env.VERCEL ? "/dashboard" : "",
 };
 
 export default nextConfig;

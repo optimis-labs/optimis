@@ -2,30 +2,48 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart2, GitCommit, Settings, Zap, FileText } from "lucide-react";
+import { BarChart2, GitCommit, Settings, FileText, Activity } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const nav = [
   { href: "/dashboard", label: "Cost Overview", icon: BarChart2, exact: true },
-  { href: "/dashboard/commits", label: "Commit Attribution", icon: GitCommit },
-  { href: "/dashboard/estimates", label: "PR Impact Log", icon: FileText },
-  { href: "/dashboard/settings", label: "Service Registry", icon: Settings },
+  { href: "/commits", label: "Commits", icon: GitCommit },
+  { href: "/estimates", label: "PR Impact", icon: FileText },
+  { href: "/settings", label: "Services", icon: Settings },
 ];
 
 export function Sidebar() {
   const pathname = usePathname();
 
   return (
-    <aside className="w-56 shrink-0 border-r border-zinc-200 bg-white flex flex-col h-screen sticky top-0">
-      <div className="px-4 py-5 border-b border-zinc-200">
-        <div className="flex items-center gap-2">
-          <Zap className="h-5 w-5 text-violet-600" />
-          <span className="font-semibold text-zinc-900 text-sm tracking-tight">CostCast</span>
+    <aside className="w-60 shrink-0 bg-card/80 backdrop-blur-sm flex flex-col h-screen sticky top-0 border-r border-border relative">
+      {/* Green gradient line on right edge */}
+      <div className="absolute right-0 top-0 bottom-0 w-px bg-gradient-to-b from-primary/0 via-primary/30 to-primary/0" />
+
+      {/* Logo */}
+      <div className="px-5 py-6 border-b border-border">
+        <div className="flex items-center gap-3">
+          <div className="relative">
+            <div className="h-8 w-8 bg-primary/10 border border-primary/30 rounded-[var(--radius-sm)] flex items-center justify-center">
+              <Activity className="h-4 w-4 text-primary" />
+            </div>
+            <div className="absolute -top-0.5 -right-0.5 h-2 w-2 bg-primary rounded-full animate-pulse" />
+          </div>
+          <div>
+            <span className="font-mono font-bold text-foreground text-base tracking-tight">
+              optimis<span className="text-primary">.</span>
+            </span>
+            <div className="flex items-center gap-1.5 mt-0.5">
+              <span className="h-px w-3 bg-gradient-to-r from-primary to-accent-secondary opacity-60" />
+              <span className="text-[10px] text-muted-foreground uppercase tracking-widest font-mono">Cloud Costs</span>
+            </div>
+          </div>
         </div>
-        <p className="text-[11px] text-zinc-500 mt-0.5">Acme Corp demo</p>
       </div>
 
-      <nav className="flex-1 px-2 py-4 space-y-0.5">
+      {/* Navigation */}
+      <nav className="flex-1 px-3 py-5 space-y-1">
+        <p className="text-[10px] text-muted-foreground uppercase tracking-widest font-mono px-3 mb-3">Navigation</p>
         {nav.map(({ href, label, icon: Icon, exact }) => {
           const active = exact ? pathname === href : pathname.startsWith(href);
           return (
@@ -33,21 +51,36 @@ export function Sidebar() {
               key={href}
               href={href}
               className={cn(
-                "flex items-center gap-2.5 px-3 py-2 rounded-md text-sm transition-colors",
+                "flex items-center gap-3 px-3 py-2.5 rounded-[var(--radius-sm)] text-sm transition-all duration-200 group relative",
                 active
-                  ? "bg-violet-50 text-violet-700 font-medium"
-                  : "text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900"
+                  ? "bg-primary/10 text-primary font-medium"
+                  : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
               )}
             >
-              <Icon className="h-4 w-4 shrink-0" />
-              {label}
+              {active && (
+                <div className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-4 bg-primary rounded-r-sm" />
+              )}
+              <Icon className={cn(
+                "h-4 w-4 shrink-0 transition-colors",
+                active ? "text-primary" : "text-muted-foreground group-hover:text-primary/60"
+              )} />
+              <span>{label}</span>
+              {active && (
+                <div className="ml-auto h-1.5 w-1.5 bg-primary rounded-full" />
+              )}
             </Link>
           );
         })}
       </nav>
 
-      <div className="px-4 py-3 border-t border-zinc-200">
-        <p className="text-[11px] text-zinc-400">Seed data · 90 days</p>
+      {/* Footer */}
+      <div className="px-5 py-4 border-t border-border">
+        <div className="flex items-center gap-2">
+          <div className="h-2 w-2 bg-primary rounded-full shadow-[0_0_6px_rgba(34,197,94,0.5)]" />
+          <p className="text-[11px] text-muted-foreground font-mono">
+            <span className="text-primary/80">LIVE</span> · seed · 90d
+          </p>
+        </div>
       </div>
     </aside>
   );
