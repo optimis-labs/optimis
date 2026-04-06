@@ -25,6 +25,6 @@ ${services.length > 0 ? `### By Service
 ${serviceRows}` : "_No services matched changed files._"}
 
 ---
-_[Optimis](https://github.com/bsinek/yc-2026) · Based on 30-day billing baseline · Estimates are approximations_
+_[Optimis](https://github.com/optimis-labs/optimis) · Based on 30-day billing baseline · Estimates are approximations_
 `;
 }

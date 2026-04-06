@@ -86,7 +86,7 @@ Frontend is now at **http://localhost:3000**
 
 The `api/` directory includes a `railway.toml` and `Dockerfile` — Railway auto-detects and deploys it.
 
-1. In your Railway project, add a new service → GitHub repo → select `yc-2026` → set root to `api/`
+1. In your Railway project, add a new service → GitHub repo → select `optimis` → set root to `api/`
 2. Add env var: `DATABASE_URL` (from your Railway Postgres service)
 3. Railway runs migrations automatically on deploy (see `Dockerfile`)
 
@@ -111,7 +111,7 @@ Or connect via the Vercel dashboard → Import Git Repository → `carlfakhir/op
 ## Project structure
 
 ```
-yc-2026/
+optimis/
 ├── api/                  # FastAPI backend
 │   ├── app/
 │   │   ├── main.py       # App entry point, CORS, router registration

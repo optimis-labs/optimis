@@ -33,7 +33,7 @@ Dashboard (Next.js/Vercel) ──▶ Optimis API (FastAPI/Vercel) ◀── GitH
 ## Repo Structure
 
 ```
-yc-2026/
+optimis/
 ├── api/                              # FastAPI backend
 │   ├── app/
 │   │   ├── __init__.py
@@ -204,7 +204,7 @@ All prefixed `/v1` in the FastAPI app. Vercel strips the `/api` routePrefix befo
 - [ ] Test end-to-end: open PR in test repo → action runs → comment appears → shows in dashboard
 - [ ] CUR ingestion endpoint (POST /ingest) — ready for real data
 - [ ] Spike detection on charts (highlight anomalies, link to commits)
-- [ ] Deploy: both API (FastAPI) and web (Next.js) to Vercel as `experimentalServices` on project `yc-2026`
+- [ ] Deploy: both API (FastAPI) and web (Next.js) to Vercel as `experimentalServices` on project `optimis`
 
 ---
 

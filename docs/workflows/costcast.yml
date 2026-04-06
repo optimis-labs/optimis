@@ -18,7 +18,7 @@ jobs:
           fetch-depth: 0  # full history needed for git diff
 
       - name: Run Optimis
-        uses: bsinek/yc-2026/action@mvp
+        uses: optimis-labs/optimis/action@mvp
         with:
           api_url: ${{ vars.OPTIMIS_API_URL }}
           api_key: ${{ secrets.OPTIMIS_API_KEY }}
