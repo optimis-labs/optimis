@@ -157,3 +157,58 @@ The next layers to build should be:
 5. in parallel, add real AWS CDK tags in `acme-demo` for the future non-manual path
 
 Commit attribution polish should come after real service-cost ingestion is anchored.
+
+---
+
+## Plan (2026-04-08, paused mid-plan)
+
+After downloading the real CUR (`~/Downloads/acme-cur-00001.csv.gz`) and inspecting it, three things were confirmed:
+
+- The CUR has **no `lineItem/ResourceId` column at all**
+- The CUR has **no `resourceTags/user:*` columns at all** (not just empty — absent)
+- 100% of the 547 rows are `AmazonS3`, and `Credit` rows offset `Usage` rows so net cost is ~$0
+
+So there is nothing AWS-side to map from. To unblock a demo without waiting 24-48h for re-tagged CUR data, we will manually create the missing columns ourselves on a one-time pre-processing pass. The ingester itself will be production-shaped: it assumes a properly tagged CUR and contains zero inference logic. When `acme-demo` is later re-tagged in CDK and a fresh CUR is pulled, the same ingester runs unchanged.
+
+Full implementation plan: `/Users/carlfakhir/.claude/plans/playful-rolling-marble.md`.
+
+### Approach
+
+1. **Branch:** `feat/cur-ingestion` from `main`. Not yet created.
+2. **Snapshot-then-wipe safety net.** The Supabase project is shared between local and prod — `git checkout` does not isolate data. Before any wipe, dump every relevant table (`services`, `cost_records`, `commits`, `service_changes`, `pr_estimates`) to gitignored JSON files at `api/data/snapshots/<UTC-timestamp>/`. A `restore.py` script can roll back in seconds.
+3. **Transformer (`api/app/ingestion/transformer.py`).** Reads the raw CUR, writes a new file with two columns appended:
+   - `lineItem/ResourceId` (synthetic ARN per service: `arn:aws:s3:::acme-{service_id}-bucket`)
+   - `resourceTags/user:costcast:service` (assigned by `lineItem/UsageType` prefix)
+   - Drops rows where `LineItemType=Credit`
+   - Scrubs `bill/PayerAccountId` and `lineItem/UsageAccountId` → `000000000000`
+   - Scrubs any value containing `acme-store-cur` → `acme-demo-bucket`
+   - Logs unmatched UsageTypes and aborts if too many fall through to a default
+4. **Tag rule** (by `lineItem/UsageType` prefix):
+
+   | UsageType pattern | service_id |
+   |---|---|
+   | `TimedStorage-*` | `product-catalog` |
+   | `Requests-Tier1`, `Requests-Tier2` | `order-service` |
+   | `DataTransfer-*`, `*-Out-Bytes`, `*-In-Bytes` | `inventory-service` |
+
+5. **Service contract (`api/data/cur/acme/service_contract.yaml`).** Codifies the 3 services from this doc, the `usage_type_rules`, and a `resource_type_map` from CUR `ProductCode` to the dashboard's resource buckets (`S3`, `EC2`, `RDS`, `Lambda`, `SQS`).
+6. **Ingester (`api/app/ingestion/ingester.py`).** Pure function that streams a tagged CUR, aggregates by `(service_id, date, resource_type)`, returns a list of `CostRecordIn`. Reuses the existing schema at `api/app/routes/ingest.py`. The CLI entry point (`api/app/ingestion/cli.py`) upserts directly to `cost_records` via the Supabase client.
+7. **CUR seeder (`api/seed/cur_seed.py`).** One-shot command that snapshots, wipes, inserts the 3 services, runs the ingester, updates `cost_baseline`, prints the snapshot path for rollback. Run via `uv run python -m seed.cur_seed`.
+8. **Repo artifacts.**
+   - `api/data/cur/acme/tagged/acme-cur-tagged-00001.csv.gz` — committed (scrubbed)
+   - `api/data/cur/acme/raw/` — gitignored (holds the original `~/Downloads` copy)
+   - `api/data/cur/acme/README.md` — provenance + regeneration command
+   - Manifest is **not** committed
+9. **Frontend changes:** none. The existing `ServiceCostSummary` / `ServiceCostDetail` contracts are preserved; `resource_type=S3` already has a color in the dashboard's color map.
+10. **Schema changes:** none.
+11. **New dependency:** `pyyaml` (via `api/pyproject.toml`).
+
+### Open risks tracked but not solved by this plan
+
+- The synthetic 3-way split is still a fabrication. Numbers will be sub-cent S3 usage. May need a `demo_multiplier` in the contract or wait for re-tagged real CUR.
+- After running the CUR seeder, the dashboard's `/commits` and `/estimates` pages will be empty until a real commit ingestion pipeline is built.
+- Wiping touches the live production dashboard immediately. Snapshot is the only safety net.
+
+### Status
+
+Plan finalized; implementation paused mid-plan. Resume by reading the marble plan file and creating the branch.
