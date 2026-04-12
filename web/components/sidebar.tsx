@@ -2,13 +2,15 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart2, GitCommit, Settings, FileText, Activity } from "lucide-react";
+import { BarChart2, GitBranch, GitCommit, Settings, FileText, Activity } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { UserMenu } from "@/components/user-menu";
 
 const nav = [
   { href: "/dashboard", label: "Cost Overview", icon: BarChart2, exact: true },
   { href: "/commits", label: "Commits", icon: GitCommit },
   { href: "/estimates", label: "PR Impact", icon: FileText },
+  { href: "/repos", label: "Repos", icon: GitBranch },
   { href: "/settings", label: "Services", icon: Settings },
 ];
 
@@ -74,13 +76,8 @@ export function Sidebar() {
       </nav>
 
       {/* Footer */}
-      <div className="px-5 py-4 border-t border-border">
-        <div className="flex items-center gap-2">
-          <div className="h-2 w-2 bg-primary rounded-full shadow-[0_0_6px_rgba(34,197,94,0.5)]" />
-          <p className="text-[11px] text-muted-foreground font-mono">
-            <span className="text-primary/80">LIVE</span> · seed · 90d
-          </p>
-        </div>
+      <div className="px-3 py-3 border-t border-border">
+        <UserMenu />
       </div>
     </aside>
   );

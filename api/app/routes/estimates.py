@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Security
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from supabase import Client
 
+from app.auth import get_current_org
 from app.config import settings
 from app.database import get_db
 from app.schemas.estimate import EstimateRequest, EstimateResponse, PREstimateOut
@@ -50,8 +51,8 @@ def estimate(
 
 
 @router.get("/estimates", response_model=list[PREstimateOut])
-def list_estimates(repo: str | None = Query(None), db: Client = Depends(get_db)):
-    q = db.table("pr_estimates").select("*")
+def list_estimates(repo: str | None = Query(None), db: Client = Depends(get_db), org_id: str = Depends(get_current_org)):
+    q = db.table("pr_estimates").select("*").eq("org_id", org_id)
     if repo:
         q = q.eq("repo", repo)
     res = q.order("estimated_at", desc=True).limit(100).execute()
