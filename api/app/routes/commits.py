@@ -2,6 +2,7 @@ from datetime import date
 from fastapi import APIRouter, Depends, Query
 from supabase import Client
 
+from app.auth import get_current_org
 from app.database import get_db
 from app.schemas.commit import CommitWithChange
 
@@ -14,12 +15,18 @@ def list_commits(
     from_date: date | None = Query(None, alias="from"),
     to_date: date | None = Query(None, alias="to"),
     db: Client = Depends(get_db),
+    org_id: str = Depends(get_current_org),
 ):
-    # Fetch service_changes with embedded commit data
+    # Get service IDs for this org, then filter service_changes
+    org_services = db.table("services").select("id").eq("org_id", org_id).execute().data
+    org_service_ids = [s["id"] for s in org_services]
+    if not org_service_ids:
+        return []
+
     q = db.table("service_changes").select(
         "service_id, files_changed, change_type, estimated_delta_usd, confidence, "
         "commits(sha, author, repo, branch, pr_number, merged_at, message)"
-    )
+    ).in_("service_id", org_service_ids)
     if service_id:
         q = q.eq("service_id", service_id)
 

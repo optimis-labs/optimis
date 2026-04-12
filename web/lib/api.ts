@@ -1,14 +1,27 @@
 const BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/v1";
 
+let _token: string | null = null;
+
+export function setApiToken(token: string | null) {
+  _token = token;
+}
+
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...(init?.headers as Record<string, string>),
+  };
+  if (_token) {
+    headers["Authorization"] = `Bearer ${_token}`;
+  }
   const res = await fetch(`${BASE}${path}`, {
     ...init,
-    headers: { "Content-Type": "application/json", ...init?.headers },
+    headers,
     cache: "no-store",
   });
   if (!res.ok) {
     const text = await res.text();
-    throw new Error(`API ${path} → ${res.status}: ${text}`);
+    throw new Error(`API ${path} -> ${res.status}: ${text}`);
   }
   return res.json() as Promise<T>;
 }
@@ -77,9 +90,27 @@ export interface ServiceCreate {
   aws_tags: Record<string, string>[];
 }
 
+export interface ConnectedRepo {
+  id: number;
+  org_id: string;
+  github_full_name: string;
+  github_default_branch: string | null;
+  connected_at: string;
+}
+
+export interface UserInfo {
+  id: string;
+  email: string | null;
+  org_id: string;
+  org_name: string;
+}
+
 // ── API client ─────────────────────────────────────────────────────────────
 
 export const api = {
+  auth: {
+    me: () => req<UserInfo>("/me"),
+  },
   services: {
     list: () => req<Service[]>("/services"),
     get: (id: string) => req<Service>(`/services/${id}`),
@@ -106,5 +137,15 @@ export const api = {
   estimates: {
     list: (repo?: string) =>
       req<PREstimate[]>(`/estimates${repo ? `?repo=${encodeURIComponent(repo)}` : ""}`),
+  },
+  repos: {
+    list: () => req<ConnectedRepo[]>("/repos"),
+    connect: (github_full_name: string, default_branch = "main") =>
+      req<ConnectedRepo>("/repos", {
+        method: "POST",
+        body: JSON.stringify({ github_full_name, default_branch }),
+      }),
+    disconnect: (id: number) =>
+      req<void>(`/repos/${id}`, { method: "DELETE" }),
   },
 };
