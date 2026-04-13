@@ -105,11 +105,29 @@ export interface UserInfo {
   org_name: string;
 }
 
+export interface DemoStatus {
+  loaded: boolean;
+  services: number;
+  repos: number;
+}
+
+export interface DemoLoadResult {
+  services: number;
+  cost_records: number;
+  commits: number;
+  estimates: number;
+  repos: number;
+}
+
 // ── API client ─────────────────────────────────────────────────────────────
 
 export const api = {
   auth: {
     me: () => req<UserInfo>("/me"),
+  },
+  demo: {
+    status: () => req<DemoStatus>("/demo/status"),
+    load: () => req<DemoLoadResult>("/demo/load", { method: "POST" }),
   },
   services: {
     list: () => req<Service[]>("/services"),

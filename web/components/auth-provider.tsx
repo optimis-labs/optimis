@@ -8,9 +8,11 @@ import type { User } from "@supabase/supabase-js";
 const AuthContext = createContext<{
   user: User | null;
   accessToken: string | null;
+  loading: boolean;
 }>({
   user: null,
   accessToken: null,
+  loading: true,
 });
 
 export function useAuth() {
@@ -20,6 +22,7 @@ export function useAuth() {
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
   const supabase = createClient();
 
   useEffect(() => {
@@ -27,6 +30,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(session?.user ?? null);
       setAccessToken(session?.access_token ?? null);
       setApiToken(session?.access_token ?? null);
+      setLoading(false);
     });
 
     const {
@@ -35,13 +39,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(session?.user ?? null);
       setAccessToken(session?.access_token ?? null);
       setApiToken(session?.access_token ?? null);
+      setLoading(false);
     });
 
     return () => subscription.unsubscribe();
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, accessToken }}>
+    <AuthContext.Provider value={{ user, accessToken, loading }}>
       {children}
     </AuthContext.Provider>
   );

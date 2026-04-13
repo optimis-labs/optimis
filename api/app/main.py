@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.routes import services, costs, commits, estimates, ingest, auth_routes, repos
+from app.routes import services, costs, commits, estimates, ingest, auth_routes, repos, demo
 
 app = FastAPI(
     title="Optimis API",
@@ -24,6 +24,7 @@ app.include_router(estimates.router, prefix="/v1")
 app.include_router(ingest.router, prefix="/v1")
 app.include_router(auth_routes.router, prefix="/v1")
 app.include_router(repos.router, prefix="/v1")
+app.include_router(demo.router, prefix="/v1")
 
 
 @app.get("/health")

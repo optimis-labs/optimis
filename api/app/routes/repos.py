@@ -4,6 +4,7 @@ from supabase import Client
 from app.auth import get_current_org
 from app.database import get_db
 from app.schemas.repo import ConnectRepoRequest, ConnectedRepoOut
+from app.services.demo_data import load_demo_data
 
 router = APIRouter(tags=["repos"])
 
@@ -24,8 +25,21 @@ def connect_repo(body: ConnectRepoRequest, org_id: str = Depends(get_current_org
         .maybe_single()
         .execute()
     )
-    if exists.data:
+    exists_data = exists.data if exists else None
+    if exists_data:
         raise HTTPException(409, f"Repo '{body.github_full_name}' already connected")
+    existing_services = db.table("services").select("id", count="exact").eq("org_id", org_id).limit(1).execute()
+    if (existing_services.count or 0) == 0:
+        load_demo_data(db, org_id, body.github_full_name, body.default_branch)
+        connected = (
+            db.table("connected_repos")
+            .select("*")
+            .eq("org_id", org_id)
+            .eq("github_full_name", body.github_full_name)
+            .single()
+            .execute()
+        )
+        return connected.data
     res = db.table("connected_repos").insert({
         "org_id": org_id,
         "github_full_name": body.github_full_name,

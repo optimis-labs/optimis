@@ -2,20 +2,30 @@
 
 import { useEffect, useState } from "react";
 import { api, type PREstimate } from "@/lib/api";
+import { useAuth } from "@/components/auth-provider";
 import { fmt$, fmtDate } from "@/lib/utils";
 import { CheckCircle, XCircle, MessageSquare, FileText } from "lucide-react";
 
 export default function EstimatesPage() {
+  const { loading: authLoading, accessToken } = useAuth();
   const [estimates, setEstimates] = useState<PREstimate[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (authLoading) return;
+    if (!accessToken) {
+      setEstimates([]);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError(null);
     api.estimates.list()
       .then(setEstimates)
       .catch(e => setError((e as Error).message))
       .finally(() => setLoading(false));
-  }, []);
+  }, [authLoading, accessToken]);
 
   const pass = estimates.filter(e => e.gate_status === "pass").length;
   const fail = estimates.filter(e => e.gate_status === "fail").length;
@@ -72,7 +82,7 @@ export default function EstimatesPage() {
         </div>
       )}
 
-      {loading ? (
+      {authLoading || loading ? (
         <div className="text-muted-foreground text-sm font-mono animate-pulse">Loading PR estimates…</div>
       ) : (
         <div className="bg-card rounded-[var(--radius)] border border-border overflow-hidden animate-fade-in-up stagger-5 relative">

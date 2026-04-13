@@ -2,7 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { api, type Service, type ServiceCreate } from "@/lib/api";
+import { useAuth } from "@/components/auth-provider";
 import { Plus, Trash2, Save, Settings, X } from "lucide-react";
+
+function displayServiceId(id: string) {
+  return id.split("::").at(-1) ?? id;
+}
 
 function ServiceForm({
   onSave,
@@ -90,6 +95,7 @@ function ServiceForm({
 }
 
 export default function SettingsPage() {
+  const { loading: authLoading, accessToken } = useAuth();
   const [services, setServices] = useState<Service[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -97,7 +103,14 @@ export default function SettingsPage() {
   const [deleting, setDeleting] = useState<string | null>(null);
 
   async function load() {
+    if (!accessToken) {
+      setServices([]);
+      setLoading(false);
+      return;
+    }
     try {
+      setLoading(true);
+      setError(null);
       setServices(await api.services.list());
     } catch (e) {
       setError((e as Error).message);
@@ -106,7 +119,10 @@ export default function SettingsPage() {
     }
   }
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    if (authLoading) return;
+    void load();
+  }, [authLoading, accessToken]);
 
   async function handleSave(data: ServiceCreate) {
     await api.services.create(data);
@@ -154,7 +170,7 @@ export default function SettingsPage() {
         </div>
       )}
 
-      {loading ? (
+      {authLoading || loading ? (
         <div className="text-muted-foreground text-sm font-mono animate-pulse">Loading services…</div>
       ) : (
         <div className="bg-card rounded-[var(--radius)] border border-border overflow-hidden animate-fade-in-up stagger-2 relative">
@@ -181,7 +197,7 @@ export default function SettingsPage() {
                 <tr key={s.id} className={`row-hover border-b border-border animate-fade-in-up stagger-${Math.min(i + 1, 8)}`}>
                   <td className="px-6 py-4">
                     <p className="text-sm font-medium text-foreground">{s.name}</p>
-                    <p className="text-[11px] text-primary/50 font-mono mt-0.5">{s.id}</p>
+                    <p className="text-[11px] text-primary/50 font-mono mt-0.5">{displayServiceId(s.id)}</p>
                   </td>
                   <td className="px-6 py-4 text-sm text-secondary-foreground font-mono">{s.team}</td>
                   <td className="px-6 py-4">

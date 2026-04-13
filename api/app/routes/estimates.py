@@ -31,6 +31,7 @@ def estimate(
 
     db.table("pr_estimates").upsert(
         {
+            "org_id": None,
             "repo": body.repo,
             "pr_number": body.pr_number,
             "total_delta_usd": total_delta,

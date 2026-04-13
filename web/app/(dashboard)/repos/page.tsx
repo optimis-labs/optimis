@@ -2,9 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { api, type ConnectedRepo } from "@/lib/api";
+import { useAuth } from "@/components/auth-provider";
 import { Plus, Trash2, GitBranch, X } from "lucide-react";
 
 export default function ReposPage() {
+  const { loading: authLoading, accessToken } = useAuth();
   const [repos, setRepos] = useState<ConnectedRepo[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -15,7 +17,14 @@ export default function ReposPage() {
   const [deleting, setDeleting] = useState<number | null>(null);
 
   async function load() {
+    if (!accessToken) {
+      setRepos([]);
+      setLoading(false);
+      return;
+    }
     try {
+      setLoading(true);
+      setError(null);
       setRepos(await api.repos.list());
     } catch (e) {
       setError((e as Error).message);
@@ -25,8 +34,9 @@ export default function ReposPage() {
   }
 
   useEffect(() => {
-    load();
-  }, []);
+    if (authLoading) return;
+    void load();
+  }, [authLoading, accessToken]);
 
   async function handleConnect(e: React.FormEvent) {
     e.preventDefault();
@@ -142,7 +152,7 @@ export default function ReposPage() {
         </div>
       )}
 
-      {loading ? (
+      {authLoading || loading ? (
         <div className="text-muted-foreground text-sm font-mono animate-pulse">
           Loading repos...
         </div>

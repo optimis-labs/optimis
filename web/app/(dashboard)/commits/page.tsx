@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { api, type CommitWithChange } from "@/lib/api";
+import { useAuth } from "@/components/auth-provider";
 import { fmt$, fmtDate } from "@/lib/utils";
 import { TrendingDown, TrendingUp, GitCommit } from "lucide-react";
 
@@ -18,18 +19,31 @@ const CHANGE_TYPE_COLORS: Record<string, string> = {
   mixed: "bg-warning/10 text-warning border border-warning/20",
 };
 
+function displayServiceId(serviceId: string) {
+  return serviceId.split("::").at(-1) ?? serviceId;
+}
+
 export default function CommitsPage() {
+  const { loading: authLoading, accessToken } = useAuth();
   const [commits, setCommits] = useState<CommitWithChange[]>([]);
   const [serviceFilter, setServiceFilter] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (authLoading) return;
+    if (!accessToken) {
+      setCommits([]);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError(null);
     api.commits.list()
       .then(setCommits)
       .catch(e => setError((e as Error).message))
       .finally(() => setLoading(false));
-  }, []);
+  }, [authLoading, accessToken]);
 
   const services = Array.from(new Set(commits.map(c => c.service_id)));
   const filtered = serviceFilter ? commits.filter(c => c.service_id === serviceFilter) : commits;
@@ -53,7 +67,7 @@ export default function CommitsPage() {
         >
           <option value="">All services</option>
           {services.map(s => (
-            <option key={s} value={s}>{s}</option>
+            <option key={s} value={s}>{displayServiceId(s)}</option>
           ))}
         </select>
         <span className="text-[10px] text-muted-foreground font-mono">{filtered.length} commits</span>
@@ -65,7 +79,7 @@ export default function CommitsPage() {
         </div>
       )}
 
-      {loading ? (
+      {authLoading || loading ? (
         <div className="text-muted-foreground text-sm font-mono animate-pulse">Loading commits…</div>
       ) : (
         <div className="bg-card rounded-[var(--radius)] border border-border overflow-hidden animate-fade-in-up stagger-3 relative">
@@ -100,7 +114,7 @@ export default function CommitsPage() {
                     </p>
                   </td>
                   <td className="px-6 py-4">
-                    <span className="text-sm text-secondary-foreground font-mono">{c.service_id}</span>
+                    <span className="text-sm text-secondary-foreground font-mono">{displayServiceId(c.service_id)}</span>
                   </td>
                   <td className="px-6 py-4">
                     <span className={`inline-flex px-2 py-0.5 rounded-[var(--radius-sm)] text-[10px] font-mono font-medium uppercase tracking-wider ${CHANGE_TYPE_COLORS[c.change_type] ?? "bg-secondary text-muted-foreground border border-border"}`}>

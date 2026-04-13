@@ -7,6 +7,7 @@ import {
   BarChart, Bar, Cell,
 } from "recharts";
 import { api, type ServiceCostDetail, type CommitWithChange } from "@/lib/api";
+import { useAuth } from "@/components/auth-provider";
 import { fmt$, fmtDate, fmtShortDate } from "@/lib/utils";
 import { ArrowLeft, TrendingUp, TrendingDown, DollarSign, Target, GitCommit } from "lucide-react";
 
@@ -20,6 +21,7 @@ const RESOURCE_COLORS: Record<string, string> = {
 
 export default function ServiceDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
+  const { loading: authLoading, accessToken } = useAuth();
   const [detail, setDetail] = useState<ServiceCostDetail | null>(null);
   const [commits, setCommits] = useState<CommitWithChange[]>([]);
   const [loading, setLoading] = useState(true);
@@ -27,7 +29,15 @@ export default function ServiceDetailPage({ params }: { params: Promise<{ id: st
   const [range, setRange] = useState("30d");
 
   useEffect(() => {
+    if (authLoading) return;
+    if (!accessToken) {
+      setDetail(null);
+      setCommits([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
+    setError(null);
     Promise.all([
       api.costs.detail(id, range),
       api.commits.list({ service_id: id }),
@@ -38,7 +48,7 @@ export default function ServiceDetailPage({ params }: { params: Promise<{ id: st
       })
       .catch(e => setError((e as Error).message))
       .finally(() => setLoading(false));
-  }, [id, range]);
+  }, [id, range, authLoading, accessToken]);
 
   if (loading) return <div className="p-8 text-muted-foreground text-sm font-mono animate-pulse">Loading…</div>;
   if (error) return <div className="p-8 text-red-400 text-sm font-mono">✗ {error}</div>;
