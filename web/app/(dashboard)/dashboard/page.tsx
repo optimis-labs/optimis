@@ -177,6 +177,7 @@ function CostOverviewPageContent() {
     } catch (e) {
       setError((e as Error).message);
     } finally {
+      setBootstrappingRepo((current) => (current === selectedRepo ? null : current));
       setLoading(false);
     }
   }
