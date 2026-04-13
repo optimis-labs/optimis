@@ -419,6 +419,7 @@ def ensure_repo_analysis(
 
     commit_shas = [commit["sha"] for commit in payload["commits"]]
     if commit_shas:
+        db.table("service_changes").delete().in_("commit_sha", commit_shas).execute()
         db.table("commits").delete().eq("org_id", org_id).eq("repo", repo_full_name).execute()
 
     services = payload["services"]
