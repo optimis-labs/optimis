@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+import subprocess
 from datetime import datetime, timezone
 from typing import Any
 
@@ -20,14 +22,33 @@ def _github_headers() -> dict[str, str]:
     return headers
 
 
+def _gh_cli_get(path: str, params: dict[str, Any] | None = None) -> Any:
+    cmd = ["gh", "api", "-X", "GET", path]
+    for key, value in (params or {}).items():
+        cmd.extend(["-f", f"{key}={value}"])
+    result = subprocess.run(cmd, check=True, capture_output=True, text=True)
+    return json.loads(result.stdout)
+
+
+def _github_get(path: str, params: dict[str, Any] | None = None) -> Any:
+    url = f"https://api.github.com/{path}"
+    try:
+        response = httpx.get(
+            url,
+            params=params,
+            headers=_github_headers(),
+            timeout=20.0,
+        )
+        response.raise_for_status()
+        return response.json()
+    except httpx.HTTPStatusError:
+        if settings.github_token:
+            raise
+        return _gh_cli_get(path, params)
+
+
 def fetch_repo_metadata(repo_full_name: str) -> dict[str, Any]:
-    response = httpx.get(
-        f"https://api.github.com/repos/{repo_full_name}",
-        headers=_github_headers(),
-        timeout=20.0,
-    )
-    response.raise_for_status()
-    return response.json()
+    return _github_get(f"repos/{repo_full_name}")
 
 
 def resolve_default_branch(repo_full_name: str, configured_branch: str) -> str:
@@ -36,25 +57,17 @@ def resolve_default_branch(repo_full_name: str, configured_branch: str) -> str:
 
 
 def fetch_repo_commits(repo_full_name: str, default_branch: str, limit: int = 50) -> list[dict[str, Any]]:
-    response = httpx.get(
-        f"https://api.github.com/repos/{repo_full_name}/commits",
-        params={"sha": default_branch, "per_page": limit},
-        headers=_github_headers(),
-        timeout=20.0,
+    return _github_get(
+        f"repos/{repo_full_name}/commits",
+        {"sha": default_branch, "per_page": limit},
     )
-    response.raise_for_status()
-    return response.json()
 
 
 def fetch_repo_pulls(repo_full_name: str, limit: int = 25) -> list[dict[str, Any]]:
-    response = httpx.get(
-        f"https://api.github.com/repos/{repo_full_name}/pulls",
-        params={"state": "closed", "sort": "updated", "direction": "desc", "per_page": limit},
-        headers=_github_headers(),
-        timeout=20.0,
+    pulls = _github_get(
+        f"repos/{repo_full_name}/pulls",
+        {"state": "closed", "sort": "updated", "direction": "desc", "per_page": limit},
     )
-    response.raise_for_status()
-    pulls = response.json()
     return [pull for pull in pulls if pull.get("merged_at")]
 
 
