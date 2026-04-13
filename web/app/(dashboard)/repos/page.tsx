@@ -29,6 +29,17 @@ function ReposPageContent() {
   const [deleting, setDeleting] = useState<number | null>(null);
   const [syncing, setSyncing] = useState<number | null>(null);
 
+  function findExistingRepo(repoFullName: string, nextRepos: ConnectedRepo[] = repos) {
+    const normalized = repoFullName.trim().toLowerCase();
+    return nextRepos.find((repo) => repo.github_full_name.toLowerCase() === normalized) ?? null;
+  }
+
+  function routeToRepoDashboard(repoFullName: string) {
+    const next = new URLSearchParams(searchParams.toString());
+    next.set("repo", repoFullName);
+    router.replace(`/dashboard?${next.toString()}`);
+  }
+
   async function load() {
     if (!accessToken) {
       setRepos([]);
@@ -53,19 +64,40 @@ function ReposPageContent() {
 
   async function handleConnect(e: React.FormEvent) {
     e.preventDefault();
+    const normalizedRepo = repoName.trim();
+    const existingRepo = findExistingRepo(normalizedRepo);
+    if (existingRepo) {
+      setShowForm(false);
+      setRepoName("");
+      setBranch(existingRepo.github_default_branch ?? "main");
+      routeToRepoDashboard(existingRepo.github_full_name);
+      return;
+    }
+
     setSaving(true);
     setError(null);
     try {
-      await api.repos.connect(repoName.trim(), branch.trim());
-      const next = new URLSearchParams(searchParams.toString());
-      next.set("repo", repoName.trim());
-      router.replace(`/repos?${next.toString()}`);
+      await api.repos.connect(normalizedRepo, branch.trim());
       setRepoName("");
       setBranch("main");
       setShowForm(false);
       await load();
+      routeToRepoDashboard(normalizedRepo);
     } catch (e) {
-      setError((e as Error).message);
+      const message = (e as Error).message;
+      if (message.includes("409") && message.includes("already connected")) {
+        const nextRepos = await api.repos.list().catch(() => repos);
+        const duplicateRepo = findExistingRepo(normalizedRepo, nextRepos);
+        if (duplicateRepo) {
+          setRepos(nextRepos);
+          setShowForm(false);
+          setRepoName("");
+          setBranch(duplicateRepo.github_default_branch ?? "main");
+          routeToRepoDashboard(duplicateRepo.github_full_name);
+          return;
+        }
+      }
+      setError(message);
     } finally {
       setSaving(false);
     }
