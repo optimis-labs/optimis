@@ -1,0 +1,117 @@
+from __future__ import annotations
+
+from typing import Any
+
+import httpx
+
+from app.config import settings
+from app.schemas.github_sync import RepoSyncResult
+from app.services.demo_data import ensure_repo_analysis
+
+
+def _github_headers() -> dict[str, str]:
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "optimis-mvp",
+    }
+    if settings.github_token:
+        headers["Authorization"] = f"Bearer {settings.github_token}"
+    return headers
+
+
+def fetch_repo_commits(repo_full_name: str, default_branch: str, limit: int = 50) -> list[dict[str, Any]]:
+    response = httpx.get(
+        f"https://api.github.com/repos/{repo_full_name}/commits",
+        params={"sha": default_branch, "per_page": limit},
+        headers=_github_headers(),
+        timeout=20.0,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+def fetch_repo_pulls(repo_full_name: str, limit: int = 25) -> list[dict[str, Any]]:
+    response = httpx.get(
+        f"https://api.github.com/repos/{repo_full_name}/pulls",
+        params={"state": "closed", "sort": "updated", "direction": "desc", "per_page": limit},
+        headers=_github_headers(),
+        timeout=20.0,
+    )
+    response.raise_for_status()
+    pulls = response.json()
+    return [pull for pull in pulls if pull.get("merged_at")]
+
+
+def normalize_github_sync_payload(
+    org_id: str,
+    repo_full_name: str,
+    default_branch: str,
+    commits: list[dict[str, Any]],
+    pulls: list[dict[str, Any]],
+) -> dict[str, Any]:
+    pull_by_head_sha = {
+        pull["head"]["sha"]: pull
+        for pull in pulls
+        if pull.get("head", {}).get("sha")
+    }
+
+    normalized_commits: list[dict[str, Any]] = []
+    normalized_estimates_by_number: dict[int, dict[str, Any]] = {
+        pull["number"]: {
+            "org_id": org_id,
+            "repo": repo_full_name,
+            "pr_number": pull["number"],
+            "total_delta_usd": None,
+            "gate_status": "pass",
+            "comment_posted": False,
+            "actual_delta_usd": None,
+            "estimated_at": pull.get("merged_at"),
+        }
+        for pull in pulls
+    }
+
+    for row in commits:
+        sha = row["sha"]
+        commit = row["commit"]
+        pull = pull_by_head_sha.get(sha)
+        author = row.get("author") or {}
+        commit_author = commit.get("author") or {}
+        normalized_commits.append(
+            {
+                "sha": sha,
+                "org_id": org_id,
+                "author": author.get("login") or commit_author.get("name") or "unknown",
+                "repo": repo_full_name,
+                "branch": default_branch,
+                "pr_number": pull["number"] if pull else None,
+                "merged_at": pull.get("merged_at") if pull else commit_author.get("date"),
+                "message": commit["message"].splitlines()[0],
+            }
+        )
+
+    return {
+        "repo": repo_full_name,
+        "commits": normalized_commits,
+        "estimates": list(normalized_estimates_by_number.values()),
+    }
+
+
+def sync_connected_repo(db: Any, org_id: str, repo_full_name: str, default_branch: str) -> RepoSyncResult:
+    commits = fetch_repo_commits(repo_full_name, default_branch)
+    pulls = fetch_repo_pulls(repo_full_name)
+    payload = normalize_github_sync_payload(org_id, repo_full_name, default_branch, commits, pulls)
+    analysis_counts = ensure_repo_analysis(
+        db,
+        org_id,
+        repo_full_name,
+        default_branch,
+        payload["commits"],
+        payload["estimates"],
+    )
+    return RepoSyncResult(
+        repo=repo_full_name,
+        commits=len(payload["commits"]),
+        estimates=len(payload["estimates"]),
+        services=analysis_counts["services"],
+        cost_records=analysis_counts["cost_records"],
+    )

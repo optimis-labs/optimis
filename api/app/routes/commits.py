@@ -11,6 +11,7 @@ router = APIRouter(tags=["commits"])
 
 @router.get("/commits", response_model=list[CommitWithChange])
 def list_commits(
+    repo: str = Query(...),
     service_id: str | None = Query(None),
     from_date: date | None = Query(None, alias="from"),
     to_date: date | None = Query(None, alias="to"),
@@ -37,6 +38,8 @@ def list_commits(
     for row in rows:
         commit = row.get("commits")
         if not commit:
+            continue
+        if commit.get("repo") != repo:
             continue
         if from_date and commit.get("merged_at") and commit["merged_at"][:10] < str(from_date):
             continue

@@ -1,10 +1,12 @@
+import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from supabase import Client
 
 from app.auth import get_current_org
 from app.database import get_db
+from app.schemas.github_sync import RepoSyncResult
 from app.schemas.repo import ConnectRepoRequest, ConnectedRepoOut
-from app.services.demo_data import load_demo_data
+from app.services.github_sync import sync_connected_repo
 
 router = APIRouter(tags=["repos"])
 
@@ -28,24 +30,48 @@ def connect_repo(body: ConnectRepoRequest, org_id: str = Depends(get_current_org
     exists_data = exists.data if exists else None
     if exists_data:
         raise HTTPException(409, f"Repo '{body.github_full_name}' already connected")
-    existing_services = db.table("services").select("id", count="exact").eq("org_id", org_id).limit(1).execute()
-    if (existing_services.count or 0) == 0:
-        load_demo_data(db, org_id, body.github_full_name, body.default_branch)
-        connected = (
-            db.table("connected_repos")
-            .select("*")
-            .eq("org_id", org_id)
-            .eq("github_full_name", body.github_full_name)
-            .single()
-            .execute()
-        )
-        return connected.data
     res = db.table("connected_repos").insert({
         "org_id": org_id,
         "github_full_name": body.github_full_name,
         "github_default_branch": body.default_branch,
     }).execute()
-    return res.data[0]
+    try:
+        sync_connected_repo(db, org_id, body.github_full_name, body.default_branch)
+    except httpx.HTTPError as exc:
+        raise HTTPException(502, f"GitHub sync failed for '{body.github_full_name}': {exc}") from exc
+    connected = (
+        db.table("connected_repos")
+        .select("*")
+        .eq("org_id", org_id)
+        .eq("github_full_name", body.github_full_name)
+        .single()
+        .execute()
+    )
+    return connected.data
+
+
+@router.post("/repos/{repo_id}/sync", response_model=RepoSyncResult)
+def sync_repo(repo_id: int, org_id: str = Depends(get_current_org), db: Client = Depends(get_db)):
+    repo = (
+        db.table("connected_repos")
+        .select("*")
+        .eq("id", repo_id)
+        .eq("org_id", org_id)
+        .maybe_single()
+        .execute()
+    )
+    repo_data = repo.data if repo else None
+    if not repo_data:
+        raise HTTPException(404, "Repo not found")
+    try:
+        return sync_connected_repo(
+            db,
+            org_id,
+            repo_data["github_full_name"],
+            repo_data.get("github_default_branch") or "main",
+        )
+    except httpx.HTTPError as exc:
+        raise HTTPException(502, f"GitHub sync failed for '{repo_data['github_full_name']}': {exc}") from exc
 
 
 @router.delete("/repos/{repo_id}", status_code=204)

@@ -5,6 +5,7 @@ from supabase import Client
 from app.auth import get_current_org
 from app.database import get_db
 from app.schemas.cost import ServiceCostSummary, ServiceCostDetail
+from app.services.demo_data import _repo_slug
 
 router = APIRouter(tags=["costs"])
 
@@ -16,13 +17,14 @@ def _parse_range(range_str: str) -> int:
 
 
 @router.get("/costs", response_model=list[ServiceCostSummary])
-def costs_overview(time_range: str = Query("30d", alias="range"), db: Client = Depends(get_db), org_id: str = Depends(get_current_org)):
+def costs_overview(repo: str = Query(...), time_range: str = Query("30d", alias="range"), db: Client = Depends(get_db), org_id: str = Depends(get_current_org)):
     days = _parse_range(time_range)
     today = date.today()
     period_start = today - timedelta(days=days)
     prev_start = period_start - timedelta(days=days)
 
-    services = db.table("services").select("*").eq("org_id", org_id).execute().data
+    prefix = f"demo::{org_id}::{_repo_slug(repo)}::"
+    services = db.table("services").select("*").eq("org_id", org_id).like("id", f"{prefix}%").execute().data
     result = []
 
     for svc in services:
@@ -74,10 +76,14 @@ def costs_overview(time_range: str = Query("30d", alias="range"), db: Client = D
 @router.get("/costs/{service_id}", response_model=ServiceCostDetail)
 def service_cost_detail(
     service_id: str,
+    repo: str = Query(...),
     time_range: str = Query("30d", alias="range"),
     db: Client = Depends(get_db),
     org_id: str = Depends(get_current_org),
 ):
+    expected_prefix = f"demo::{org_id}::{_repo_slug(repo)}::"
+    if not service_id.startswith(expected_prefix):
+        raise HTTPException(404, "Service not found")
     svc = db.table("services").select("*").eq("id", service_id).eq("org_id", org_id).maybe_single().execute()
     if not svc.data:
         raise HTTPException(404, "Service not found")

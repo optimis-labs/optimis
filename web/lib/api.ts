@@ -1,18 +1,33 @@
+import { createClient as createSupabaseClient } from "@/lib/supabase/client";
+
 const BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/v1";
 
 let _token: string | null = null;
+const _supabase = typeof window === "undefined" ? null : createSupabaseClient();
 
 export function setApiToken(token: string | null) {
   _token = token;
 }
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
+  let token = _token;
+
+  if (_supabase) {
+    const {
+      data: { session },
+    } = await _supabase.auth.getSession();
+    token = session?.access_token ?? token;
+    if (token !== _token) {
+      _token = token;
+    }
+  }
+
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     ...(init?.headers as Record<string, string>),
   };
-  if (_token) {
-    headers["Authorization"] = `Bearer ${_token}`;
+  if (token) {
+    headers["Authorization"] = `Bearer ${token}`;
   }
   const res = await fetch(`${BASE}${path}`, {
     ...init,
@@ -75,6 +90,7 @@ export interface PREstimate {
   id: number;
   repo: string;
   pr_number: number;
+  pr_title?: string | null;
   total_delta_usd: number | null;
   gate_status: string;
   comment_posted: boolean;
@@ -119,6 +135,14 @@ export interface DemoLoadResult {
   repos: number;
 }
 
+export interface RepoSyncResult {
+  repo: string;
+  commits: number;
+  estimates: number;
+  services: number;
+  cost_records: number;
+}
+
 // ── API client ─────────────────────────────────────────────────────────────
 
 export const api = {
@@ -140,12 +164,13 @@ export const api = {
       req<void>(`/services/${id}`, { method: "DELETE" }),
   },
   costs: {
-    overview: (range = "30d") => req<ServiceCostSummary[]>(`/costs?range=${range}`),
-    detail: (serviceId: string, range = "30d") =>
-      req<ServiceCostDetail>(`/costs/${serviceId}?range=${range}`),
+    overview: (repo: string, range = "30d") =>
+      req<ServiceCostSummary[]>(`/costs?repo=${encodeURIComponent(repo)}&range=${range}`),
+    detail: (serviceId: string, repo: string, range = "30d") =>
+      req<ServiceCostDetail>(`/costs/${serviceId}?repo=${encodeURIComponent(repo)}&range=${range}`),
   },
   commits: {
-    list: (params: { service_id?: string; from?: string; to?: string } = {}) => {
+    list: (params: { repo: string; service_id?: string; from?: string; to?: string }) => {
       const qs = new URLSearchParams(
         Object.fromEntries(Object.entries(params).filter(([, v]) => v != null)) as Record<string, string>
       ).toString();
@@ -153,8 +178,8 @@ export const api = {
     },
   },
   estimates: {
-    list: (repo?: string) =>
-      req<PREstimate[]>(`/estimates${repo ? `?repo=${encodeURIComponent(repo)}` : ""}`),
+    list: (repo: string) =>
+      req<PREstimate[]>(`/estimates?repo=${encodeURIComponent(repo)}`),
   },
   repos: {
     list: () => req<ConnectedRepo[]>("/repos"),
@@ -163,6 +188,8 @@ export const api = {
         method: "POST",
         body: JSON.stringify({ github_full_name, default_branch }),
       }),
+    sync: (id: number) =>
+      req<RepoSyncResult>(`/repos/${id}/sync`, { method: "POST" }),
     disconnect: (id: number) =>
       req<void>(`/repos/${id}`, { method: "DELETE" }),
   },

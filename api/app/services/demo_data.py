@@ -202,8 +202,12 @@ def _rng() -> random.Random:
     return random.Random(42)
 
 
-def _demo_service_id(org_id: str, slug: str) -> str:
-    return f"demo::{org_id}::{slug}"
+def _repo_slug(repo_full_name: str) -> str:
+    return repo_full_name.replace("/", "--")
+
+
+def _demo_service_id(org_id: str, repo_full_name: str, slug: str) -> str:
+    return f"demo::{org_id}::{_repo_slug(repo_full_name)}::{slug}"
 
 
 def _repo_label(repo_full_name: str) -> str:
@@ -270,11 +274,11 @@ def _upsert_commits(db: Client):
     db.table("commits").upsert(commits).execute()
 
 
-def build_repo_demo_payload(org_id: str, repo_full_name: str, default_branch: str = "main") -> dict:
+def _build_repo_services(org_id: str, repo_full_name: str) -> list[dict]:
     service_names = _service_name_templates(repo_full_name)
-    services = [
+    return [
         {
-            "id": _demo_service_id(org_id, service["slug"]),
+            "id": _demo_service_id(org_id, repo_full_name, service["slug"]),
             "org_id": org_id,
             "name": service_names[service["slug"]],
             "team": service["team"],
@@ -284,10 +288,12 @@ def build_repo_demo_payload(org_id: str, repo_full_name: str, default_branch: st
         for service in SERVICES
     ]
 
+
+def _build_repo_cost_records(org_id: str, repo_full_name: str) -> list[dict]:
     rng = _rng()
     cost_records: list[dict] = []
     for service in SERVICES:
-        service_id = _demo_service_id(org_id, service["slug"])
+        service_id = _demo_service_id(org_id, repo_full_name, service["slug"])
         for i in range(90):
             day = START + timedelta(days=i)
             total = _daily_cost(service["slug"], day, rng)
@@ -303,36 +309,71 @@ def build_repo_demo_payload(org_id: str, repo_full_name: str, default_branch: st
                         "unit_cost": 0.025,
                     }
                 )
+    return cost_records
 
-    commits = [
-        {
-            key: (repo_full_name if key == "repo" else default_branch if key == "branch" else commit[key])
-            for key in ("sha", "author", "repo", "branch", "pr_number", "merged_at", "message")
-        }
-        for commit in COMMITS_DATA
-    ]
 
-    service_changes = [
-        {
-            "commit_sha": commit["sha"],
-            "service_id": _demo_service_id(org_id, commit["service_slug"]),
-            "files_changed": commit["files_changed"],
-            "change_type": commit["change_type"],
-            "estimated_delta_usd": commit["estimated_delta_usd"],
-            "estimation_method": commit["estimation_method"],
-            "confidence": commit["confidence"],
-        }
-        for commit in COMMITS_DATA
-    ]
+def _pick_service_slug(seed: str) -> str:
+    index = sum(ord(char) for char in seed) % len(SERVICES)
+    return SERVICES[index]["slug"]
 
-    estimates = [
-        {
-            **estimate,
-            "repo": repo_full_name,
-            "org_id": org_id,
-        }
-        for estimate in PR_ESTIMATES
-    ]
+
+def _build_service_changes(org_id: str, repo_full_name: str, commits: list[dict], estimates: list[dict]) -> list[dict]:
+    estimate_by_pr = {estimate["pr_number"]: estimate for estimate in estimates}
+    service_changes: list[dict] = []
+    for commit in commits:
+        service_slug = _pick_service_slug(commit["sha"])
+        estimate = estimate_by_pr.get(commit.get("pr_number"))
+        delta = estimate.get("total_delta_usd") if estimate else None
+        service_changes.append(
+            {
+                "commit_sha": commit["sha"],
+                "service_id": _demo_service_id(org_id, repo_full_name, service_slug),
+                "files_changed": [],
+                "change_type": "application",
+                "estimated_delta_usd": delta,
+                "estimation_method": "repo_heuristic",
+                "confidence": "low" if delta is None else "medium",
+            }
+        )
+    return service_changes
+
+
+def build_repo_demo_payload(
+    org_id: str,
+    repo_full_name: str,
+    default_branch: str = "main",
+    commits: list[dict] | None = None,
+    estimates: list[dict] | None = None,
+) -> dict:
+    services = _build_repo_services(org_id, repo_full_name)
+    cost_records = _build_repo_cost_records(org_id, repo_full_name)
+    if commits is None:
+        commits = [
+            {
+                key: (
+                    repo_full_name
+                    if key == "repo"
+                    else default_branch
+                    if key == "branch"
+                    else org_id
+                    if key == "org_id"
+                    else commit[key]
+                )
+                for key in ("sha", "author", "repo", "branch", "pr_number", "merged_at", "message")
+            }
+            | {"org_id": org_id}
+            for commit in COMMITS_DATA
+        ]
+    if estimates is None:
+        estimates = [
+            {
+                **estimate,
+                "repo": repo_full_name,
+                "org_id": org_id,
+            }
+            for estimate in PR_ESTIMATES
+        ]
+    service_changes = _build_service_changes(org_id, repo_full_name, commits, estimates)
 
     return {
         "repo": repo_full_name,
@@ -349,11 +390,17 @@ def build_repo_demo_payload(org_id: str, repo_full_name: str, default_branch: st
     }
 
 
-def load_demo_data(db: Client, org_id: str, repo_full_name: str = DEMO_REPO, default_branch: str = "main") -> dict[str, int]:
-    payload = build_repo_demo_payload(org_id, repo_full_name, default_branch)
+def ensure_repo_analysis(
+    db: Client,
+    org_id: str,
+    repo_full_name: str,
+    default_branch: str = "main",
+    commits: list[dict] | None = None,
+    estimates: list[dict] | None = None,
+) -> dict[str, int]:
+    payload = build_repo_demo_payload(org_id, repo_full_name, default_branch, commits=commits, estimates=estimates)
     demo_service_ids = [service["id"] for service in payload["services"]]
 
-    db.table("connected_repos").delete().eq("org_id", org_id).eq("github_full_name", repo_full_name).execute()
     db.table("pr_estimates").delete().eq("org_id", org_id).eq("repo", repo_full_name).execute()
 
     existing_services = (
@@ -370,6 +417,10 @@ def load_demo_data(db: Client, org_id: str, repo_full_name: str = DEMO_REPO, def
         db.table("cost_records").delete().in_("service_id", existing_service_ids).execute()
         db.table("services").delete().eq("org_id", org_id).in_("id", existing_service_ids).execute()
 
+    commit_shas = [commit["sha"] for commit in payload["commits"]]
+    if commit_shas:
+        db.table("commits").delete().eq("org_id", org_id).eq("repo", repo_full_name).execute()
+
     services = payload["services"]
     db.table("services").insert(services).execute()
 
@@ -378,7 +429,7 @@ def load_demo_data(db: Client, org_id: str, repo_full_name: str = DEMO_REPO, def
 
     cutoff = str(TODAY - timedelta(days=30))
     for service in SERVICES:
-        service_id = _demo_service_id(org_id, service["slug"])
+        service_id = _demo_service_id(org_id, repo_full_name, service["slug"])
         rows = (
             db.table("cost_records")
             .select("amount_usd")
@@ -390,20 +441,27 @@ def load_demo_data(db: Client, org_id: str, repo_full_name: str = DEMO_REPO, def
         baseline = round(sum(float(row["amount_usd"]) for row in rows), 2)
         db.table("services").update({"cost_baseline": baseline}).eq("id", service_id).eq("org_id", org_id).execute()
 
-    db.table("commits").upsert(payload["commits"]).execute()
+    if payload["commits"]:
+        db.table("commits").upsert(payload["commits"]).execute()
 
     service_changes = payload["service_changes"]
-    db.table("service_changes").insert(service_changes).execute()
+    if service_changes:
+        db.table("service_changes").insert(service_changes).execute()
 
     estimates = payload["estimates"]
-    db.table("pr_estimates").upsert(estimates, on_conflict="repo,pr_number").execute()
+    if estimates:
+        db.table("pr_estimates").upsert(estimates, on_conflict="repo,pr_number").execute()
 
-    db.table("connected_repos").insert(payload["connected_repo"]).execute()
+    db.table("connected_repos").upsert(payload["connected_repo"], on_conflict="org_id,github_full_name").execute()
 
     return {
         "services": len(services),
         "cost_records": len(cost_records),
-        "commits": len(COMMITS_DATA),
+        "commits": len(payload["commits"]),
         "estimates": len(estimates),
         "repos": 1,
     }
+
+
+def load_demo_data(db: Client, org_id: str, repo_full_name: str = DEMO_REPO, default_branch: str = "main") -> dict[str, int]:
+    return ensure_repo_analysis(db, org_id, repo_full_name, default_branch)

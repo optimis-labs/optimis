@@ -1,7 +1,8 @@
 "use client";
 
-import { use, useEffect, useState } from "react";
+import { Suspense, use, useEffect, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   BarChart, Bar, Cell,
@@ -20,8 +21,18 @@ const RESOURCE_COLORS: Record<string, string> = {
 };
 
 export default function ServiceDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  return (
+    <Suspense fallback={<div className="p-8 text-muted-foreground text-sm font-mono animate-pulse">Loading…</div>}>
+      <ServiceDetailPageContent params={params} />
+    </Suspense>
+  );
+}
+
+function ServiceDetailPageContent({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
+  const searchParams = useSearchParams();
   const { loading: authLoading, accessToken } = useAuth();
+  const selectedRepo = searchParams.get("repo");
   const [detail, setDetail] = useState<ServiceCostDetail | null>(null);
   const [commits, setCommits] = useState<CommitWithChange[]>([]);
   const [loading, setLoading] = useState(true);
@@ -36,11 +47,17 @@ export default function ServiceDetailPage({ params }: { params: Promise<{ id: st
       setLoading(false);
       return;
     }
+    if (!selectedRepo) {
+      setDetail(null);
+      setCommits([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     Promise.all([
-      api.costs.detail(id, range),
-      api.commits.list({ service_id: id }),
+      api.costs.detail(id, selectedRepo, range),
+      api.commits.list({ repo: selectedRepo, service_id: id }),
     ])
       .then(([d, c]) => {
         setDetail(d);
@@ -48,7 +65,7 @@ export default function ServiceDetailPage({ params }: { params: Promise<{ id: st
       })
       .catch(e => setError((e as Error).message))
       .finally(() => setLoading(false));
-  }, [id, range, authLoading, accessToken]);
+  }, [id, range, authLoading, accessToken, selectedRepo]);
 
   if (loading) return <div className="p-8 text-muted-foreground text-sm font-mono animate-pulse">Loading…</div>;
   if (error) return <div className="p-8 text-red-400 text-sm font-mono">✗ {error}</div>;
@@ -63,7 +80,7 @@ export default function ServiceDetailPage({ params }: { params: Promise<{ id: st
 
   return (
     <div className="p-8 max-w-[1400px]">
-      <Link href="/" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-primary mb-6 transition-colors font-mono animate-fade-in">
+      <Link href={selectedRepo ? `/dashboard?repo=${encodeURIComponent(selectedRepo)}` : "/dashboard"} className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-primary mb-6 transition-colors font-mono animate-fade-in">
         <ArrowLeft className="h-4 w-4" /> overview
       </Link>
 

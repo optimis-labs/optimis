@@ -5,6 +5,7 @@ class Settings(BaseSettings):
     supabase_url: str
     supabase_service_key: str
     supabase_jwt_secret: str = ""
+    github_token: str = ""
     api_key: str = "dev-secret-key"
     environment: str = "development"
 

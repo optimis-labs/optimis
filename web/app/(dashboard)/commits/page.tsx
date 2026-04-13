@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { api, type CommitWithChange } from "@/lib/api";
 import { useAuth } from "@/components/auth-provider";
 import { fmt$, fmtDate } from "@/lib/utils";
@@ -24,7 +25,17 @@ function displayServiceId(serviceId: string) {
 }
 
 export default function CommitsPage() {
+  return (
+    <Suspense fallback={<div className="p-8 text-muted-foreground text-sm font-mono animate-pulse">Loading commits…</div>}>
+      <CommitsPageContent />
+    </Suspense>
+  );
+}
+
+function CommitsPageContent() {
+  const searchParams = useSearchParams();
   const { loading: authLoading, accessToken } = useAuth();
+  const selectedRepo = searchParams.get("repo");
   const [commits, setCommits] = useState<CommitWithChange[]>([]);
   const [serviceFilter, setServiceFilter] = useState("");
   const [loading, setLoading] = useState(true);
@@ -37,13 +48,18 @@ export default function CommitsPage() {
       setLoading(false);
       return;
     }
+    if (!selectedRepo) {
+      setCommits([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
-    api.commits.list()
+    api.commits.list({ repo: selectedRepo })
       .then(setCommits)
       .catch(e => setError((e as Error).message))
       .finally(() => setLoading(false));
-  }, [authLoading, accessToken]);
+  }, [authLoading, accessToken, selectedRepo]);
 
   const services = Array.from(new Set(commits.map(c => c.service_id)));
   const filtered = serviceFilter ? commits.filter(c => c.service_id === serviceFilter) : commits;
@@ -79,7 +95,9 @@ export default function CommitsPage() {
         </div>
       )}
 
-      {authLoading || loading ? (
+      {!selectedRepo && !authLoading ? (
+        <div className="text-muted-foreground text-sm font-mono">Select a repo to load commit history.</div>
+      ) : authLoading || loading ? (
         <div className="text-muted-foreground text-sm font-mono animate-pulse">Loading commits…</div>
       ) : (
         <div className="bg-card rounded-[var(--radius)] border border-border overflow-hidden animate-fade-in-up stagger-3 relative">

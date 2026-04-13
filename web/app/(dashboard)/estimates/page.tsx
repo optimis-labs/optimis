@@ -1,13 +1,24 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { api, type PREstimate } from "@/lib/api";
 import { useAuth } from "@/components/auth-provider";
 import { fmt$, fmtDate } from "@/lib/utils";
 import { CheckCircle, XCircle, MessageSquare, FileText } from "lucide-react";
 
 export default function EstimatesPage() {
+  return (
+    <Suspense fallback={<div className="p-8 text-muted-foreground text-sm font-mono animate-pulse">Loading PR estimates…</div>}>
+      <EstimatesPageContent />
+    </Suspense>
+  );
+}
+
+function EstimatesPageContent() {
+  const searchParams = useSearchParams();
   const { loading: authLoading, accessToken } = useAuth();
+  const selectedRepo = searchParams.get("repo");
   const [estimates, setEstimates] = useState<PREstimate[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -19,13 +30,18 @@ export default function EstimatesPage() {
       setLoading(false);
       return;
     }
+    if (!selectedRepo) {
+      setEstimates([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
-    api.estimates.list()
+    api.estimates.list(selectedRepo)
       .then(setEstimates)
       .catch(e => setError((e as Error).message))
       .finally(() => setLoading(false));
-  }, [authLoading, accessToken]);
+  }, [authLoading, accessToken, selectedRepo]);
 
   const pass = estimates.filter(e => e.gate_status === "pass").length;
   const fail = estimates.filter(e => e.gate_status === "fail").length;
@@ -82,7 +98,9 @@ export default function EstimatesPage() {
         </div>
       )}
 
-      {authLoading || loading ? (
+      {!selectedRepo && !authLoading ? (
+        <div className="text-muted-foreground text-sm font-mono">Select a repo to load PR history.</div>
+      ) : authLoading || loading ? (
         <div className="text-muted-foreground text-sm font-mono animate-pulse">Loading PR estimates…</div>
       ) : (
         <div className="bg-card rounded-[var(--radius)] border border-border overflow-hidden animate-fade-in-up stagger-5 relative">
@@ -108,9 +126,9 @@ export default function EstimatesPage() {
               {estimates.map((e, i) => (
                 <tr key={e.id} className={`row-hover border-b border-border animate-fade-in-up stagger-${Math.min(i + 1, 8)}`}>
                   <td className="px-6 py-4">
-                    <p className="text-sm font-medium text-foreground">{e.repo}</p>
+                    <p className="text-sm font-medium text-foreground">{e.pr_title ?? e.repo}</p>
                     <p className="text-[11px] text-muted-foreground mt-0.5 font-mono">
-                      PR <span className="text-primary/60">#{e.pr_number}</span>
+                      {e.repo} <span className="mx-1 text-border">·</span> PR <span className="text-primary/60">#{e.pr_number}</span>
                     </p>
                   </td>
                   <td className="px-6 py-4 text-right">

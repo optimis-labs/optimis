@@ -52,9 +52,6 @@ def estimate(
 
 
 @router.get("/estimates", response_model=list[PREstimateOut])
-def list_estimates(repo: str | None = Query(None), db: Client = Depends(get_db), org_id: str = Depends(get_current_org)):
-    q = db.table("pr_estimates").select("*").eq("org_id", org_id)
-    if repo:
-        q = q.eq("repo", repo)
-    res = q.order("estimated_at", desc=True).limit(100).execute()
+def list_estimates(repo: str = Query(...), db: Client = Depends(get_db), org_id: str = Depends(get_current_org)):
+    res = db.table("pr_estimates").select("*").eq("org_id", org_id).eq("repo", repo).order("estimated_at", desc=True).limit(100).execute()
     return res.data

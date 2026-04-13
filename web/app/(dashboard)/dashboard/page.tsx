@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { api, type ServiceCostSummary } from "@/lib/api";
 import { fmt$, fmtPct } from "@/lib/utils";
 import { Sparkline } from "@/components/sparkline";
@@ -39,11 +40,14 @@ function TrendBadge({ pct }: { pct: number }) {
   );
 }
 
-function ServiceRow({ s, idx }: { s: ServiceCostSummary; idx: number }) {
+function ServiceRow({ s, idx, selectedRepo }: { s: ServiceCostSummary; idx: number; selectedRepo: string | null }) {
+  const detailHref = selectedRepo
+    ? `/services/${encodeURIComponent(s.service_id)}?repo=${encodeURIComponent(selectedRepo)}`
+    : `/services/${encodeURIComponent(s.service_id)}`;
   return (
     <tr className={`row-hover border-b border-border animate-fade-in-up stagger-${Math.min(idx + 1, 8)}`}>
       <td className="px-6 py-4">
-        <Link href={`/services/${s.service_id}`} className="font-medium text-foreground hover:text-primary transition-colors">
+        <Link href={detailHref} className="font-medium text-foreground hover:text-primary transition-colors">
           {s.service_name}
         </Link>
         <p className="text-[11px] text-muted-foreground mt-0.5 font-mono">{s.team}</p>
@@ -59,7 +63,7 @@ function ServiceRow({ s, idx }: { s: ServiceCostSummary; idx: number }) {
       </td>
       <td className="px-6 py-4 text-right">
         <Link
-          href={`/services/${s.service_id}`}
+          href={detailHref}
           className="text-xs text-muted-foreground hover:text-primary transition-colors font-mono uppercase tracking-wider"
         >
           Detail →
@@ -119,7 +123,17 @@ function EmptyState({
 }
 
 export default function CostOverviewPage() {
+  return (
+    <Suspense fallback={<div className="p-8 text-muted-foreground text-sm font-mono animate-pulse">Loading analysis...</div>}>
+      <CostOverviewPageContent />
+    </Suspense>
+  );
+}
+
+function CostOverviewPageContent() {
+  const searchParams = useSearchParams();
   const { loading: authLoading, accessToken } = useAuth();
+  const selectedRepo = searchParams.get("repo");
   const [summaries, setSummaries] = useState<ServiceCostSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingDemo, setLoadingDemo] = useState(false);
@@ -131,11 +145,16 @@ export default function CostOverviewPage() {
       setLoading(false);
       return;
     }
+    if (!selectedRepo) {
+      setSummaries([]);
+      setLoading(false);
+      return;
+    }
 
     setLoading(true);
     setError(null);
     try {
-      const nextSummaries = await api.costs.overview("30d");
+      const nextSummaries = await api.costs.overview(selectedRepo, "30d");
       nextSummaries.sort((a, b) => b.total_usd - a.total_usd);
       setSummaries(nextSummaries);
     } catch (e) {
@@ -148,7 +167,7 @@ export default function CostOverviewPage() {
   useEffect(() => {
     if (authLoading) return;
     void load();
-  }, [authLoading, accessToken]);
+  }, [authLoading, accessToken, selectedRepo]);
 
   async function handleLoadDemo() {
     setLoadingDemo(true);
@@ -177,7 +196,9 @@ export default function CostOverviewPage() {
         <p className="text-sm text-muted-foreground mt-1 font-mono">Last 30 days · All services</p>
       </div>
 
-      {authLoading || loading ? (
+      {!selectedRepo && !authLoading ? (
+        <div className="text-muted-foreground text-sm font-mono">Select a repo to view dashboard analysis.</div>
+      ) : authLoading || loading ? (
         <div className="text-muted-foreground text-sm font-mono animate-pulse">Loading analysis...</div>
       ) : summaries.length === 0 ? (
         <EmptyState loadingDemo={loadingDemo} onLoadDemo={handleLoadDemo} error={error} />
@@ -249,7 +270,7 @@ export default function CostOverviewPage() {
               </thead>
               <tbody>
                 {summaries.map((summary, index) => (
-                  <ServiceRow key={summary.service_id} s={summary} idx={index} />
+                  <ServiceRow key={summary.service_id} s={summary} idx={index} selectedRepo={selectedRepo} />
                 ))}
               </tbody>
             </table>

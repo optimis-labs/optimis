@@ -1,12 +1,24 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { api, type ConnectedRepo } from "@/lib/api";
 import { useAuth } from "@/components/auth-provider";
-import { Plus, Trash2, GitBranch, X } from "lucide-react";
+import { Plus, Trash2, GitBranch, RefreshCw, X } from "lucide-react";
 
 export default function ReposPage() {
+  return (
+    <Suspense fallback={<div className="p-8 text-muted-foreground text-sm font-mono animate-pulse">Loading repos...</div>}>
+      <ReposPageContent />
+    </Suspense>
+  );
+}
+
+function ReposPageContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const { loading: authLoading, accessToken } = useAuth();
+  const selectedRepo = searchParams.get("repo");
   const [repos, setRepos] = useState<ConnectedRepo[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -15,6 +27,7 @@ export default function ReposPage() {
   const [branch, setBranch] = useState("main");
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<number | null>(null);
+  const [syncing, setSyncing] = useState<number | null>(null);
 
   async function load() {
     if (!accessToken) {
@@ -44,6 +57,9 @@ export default function ReposPage() {
     setError(null);
     try {
       await api.repos.connect(repoName.trim(), branch.trim());
+      const next = new URLSearchParams(searchParams.toString());
+      next.set("repo", repoName.trim());
+      router.replace(`/repos?${next.toString()}`);
       setRepoName("");
       setBranch("main");
       setShowForm(false);
@@ -52,6 +68,18 @@ export default function ReposPage() {
       setError((e as Error).message);
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleSync(id: number) {
+    setSyncing(id);
+    try {
+      await api.repos.sync(id);
+      await load();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSyncing(null);
     }
   }
 
@@ -190,7 +218,7 @@ export default function ReposPage() {
                 <th className="px-6 py-3 text-left text-[10px] font-mono font-medium text-muted-foreground uppercase tracking-widest">
                   Connected
                 </th>
-                <th className="px-6 py-3 w-12"></th>
+                <th className="px-6 py-3 text-right text-[10px] font-mono font-medium text-muted-foreground uppercase tracking-widest">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -200,7 +228,7 @@ export default function ReposPage() {
                   className={`row-hover border-b border-border animate-fade-in-up stagger-${Math.min(i + 1, 8)}`}
                 >
                   <td className="px-6 py-4">
-                    <p className="text-sm font-medium text-foreground font-mono">
+                    <p className={`text-sm font-medium font-mono ${selectedRepo === r.github_full_name ? "text-primary" : "text-foreground"}`}>
                       {r.github_full_name}
                     </p>
                   </td>
@@ -213,13 +241,22 @@ export default function ReposPage() {
                     {new Date(r.connected_at).toLocaleDateString()}
                   </td>
                   <td className="px-6 py-4 text-right">
-                    <button
-                      onClick={() => handleDisconnect(r.id)}
-                      disabled={deleting === r.id}
-                      className="text-muted-foreground hover:text-red-400 transition-colors disabled:opacity-50 p-1"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                    <div className="flex items-center justify-end gap-2">
+                      <button
+                        onClick={() => handleSync(r.id)}
+                        disabled={syncing === r.id}
+                        className="text-muted-foreground hover:text-primary transition-colors disabled:opacity-50 p-1"
+                      >
+                        <RefreshCw className={`h-3.5 w-3.5 ${syncing === r.id ? "animate-spin" : ""}`} />
+                      </button>
+                      <button
+                        onClick={() => handleDisconnect(r.id)}
+                        disabled={deleting === r.id}
+                        className="text-muted-foreground hover:text-red-400 transition-colors disabled:opacity-50 p-1"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}

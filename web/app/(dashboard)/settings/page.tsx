@@ -1,12 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { api, type Service, type ServiceCreate } from "@/lib/api";
 import { useAuth } from "@/components/auth-provider";
 import { Plus, Trash2, Save, Settings, X } from "lucide-react";
 
 function displayServiceId(id: string) {
   return id.split("::").at(-1) ?? id;
+}
+
+function repoServicePrefix(selectedRepo: string | null) {
+  if (!selectedRepo) return null;
+  return `::${selectedRepo.replace("/", "--")}::`;
 }
 
 function ServiceForm({
@@ -95,12 +101,26 @@ function ServiceForm({
 }
 
 export default function SettingsPage() {
+  return (
+    <Suspense fallback={<div className="p-8 text-muted-foreground text-sm font-mono animate-pulse">Loading services…</div>}>
+      <SettingsPageContent />
+    </Suspense>
+  );
+}
+
+function SettingsPageContent() {
+  const searchParams = useSearchParams();
   const { loading: authLoading, accessToken } = useAuth();
+  const selectedRepo = searchParams.get("repo");
   const [services, setServices] = useState<Service[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
+  const visibleServices = services.filter((service) => {
+    const prefix = repoServicePrefix(selectedRepo);
+    return prefix ? service.id.includes(prefix) : true;
+  });
 
   async function load() {
     if (!accessToken) {
@@ -152,7 +172,9 @@ export default function SettingsPage() {
             <span className="text-[10px] text-primary uppercase tracking-[0.2em] font-mono font-medium">Registry</span>
           </div>
           <h1 className="text-3xl font-bold text-foreground tracking-tight">Service Registry</h1>
-          <p className="text-sm text-muted-foreground mt-1 font-mono">Map services to repos and AWS tags</p>
+          <p className="text-sm text-muted-foreground mt-1 font-mono">
+            {selectedRepo ? `Heuristic service map for ${selectedRepo}` : "Map services to repos and AWS tags"}
+          </p>
         </div>
         <button
           onClick={() => setShowForm(v => !v)}
@@ -179,7 +201,7 @@ export default function SettingsPage() {
           <div className="px-6 py-3 border-b border-border bg-muted/50 flex items-center gap-2">
             <Settings className="h-3.5 w-3.5 text-primary" />
             <span className="text-[10px] text-muted-foreground font-mono uppercase tracking-widest">Services</span>
-            <span className="ml-auto text-[10px] text-muted-foreground font-mono">{services.length} registered</span>
+            <span className="ml-auto text-[10px] text-muted-foreground font-mono">{visibleServices.length} registered</span>
           </div>
 
           <table className="w-full">
@@ -193,7 +215,7 @@ export default function SettingsPage() {
               </tr>
             </thead>
             <tbody>
-              {services.map((s, i) => (
+              {visibleServices.map((s, i) => (
                 <tr key={s.id} className={`row-hover border-b border-border animate-fade-in-up stagger-${Math.min(i + 1, 8)}`}>
                   <td className="px-6 py-4">
                     <p className="text-sm font-medium text-foreground">{s.name}</p>

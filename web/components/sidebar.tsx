@@ -1,10 +1,12 @@
 "use client";
 
+import { Suspense } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { BarChart2, GitBranch, GitCommit, Settings, FileText, Activity } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { UserMenu } from "@/components/user-menu";
+import { RepoSwitcher } from "@/components/repo-switcher";
 
 const nav = [
   { href: "/dashboard", label: "Cost Overview", icon: BarChart2, exact: true },
@@ -15,7 +17,17 @@ const nav = [
 ];
 
 export function Sidebar() {
+  return (
+    <Suspense fallback={<aside className="w-60 shrink-0 bg-card/80 backdrop-blur-sm flex flex-col h-screen sticky top-0 border-r border-border relative" />}>
+      <SidebarContent />
+    </Suspense>
+  );
+}
+
+function SidebarContent() {
   const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const repo = searchParams.get("repo");
 
   return (
     <aside className="w-60 shrink-0 bg-card/80 backdrop-blur-sm flex flex-col h-screen sticky top-0 border-r border-border relative">
@@ -43,15 +55,18 @@ export function Sidebar() {
         </div>
       </div>
 
+      <RepoSwitcher />
+
       {/* Navigation */}
       <nav className="flex-1 px-3 py-5 space-y-1">
         <p className="text-[10px] text-muted-foreground uppercase tracking-widest font-mono px-3 mb-3">Navigation</p>
         {nav.map(({ href, label, icon: Icon, exact }) => {
           const active = exact ? pathname === href : pathname.startsWith(href);
+          const target = repo ? `${href}?repo=${encodeURIComponent(repo)}` : href;
           return (
             <Link
               key={href}
-              href={href}
+              href={target}
               className={cn(
                 "flex items-center gap-3 px-3 py-2.5 rounded-[var(--radius-sm)] text-sm transition-all duration-200 group relative",
                 active
