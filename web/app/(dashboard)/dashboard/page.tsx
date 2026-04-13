@@ -74,12 +74,10 @@ function ServiceRow({ s, idx, selectedRepo }: { s: ServiceCostSummary; idx: numb
 }
 
 function EmptyState({
-  loadingDemo,
-  onLoadDemo,
+  selectedRepo,
   error,
 }: {
-  loadingDemo: boolean;
-  onLoadDemo: () => Promise<void>;
+  selectedRepo: string | null;
   error: string | null;
 }) {
   return (
@@ -91,27 +89,31 @@ function EmptyState({
             <DatabaseZap className="h-4 w-4 text-primary" />
           </div>
           <div>
-            <p className="text-sm font-semibold text-foreground">Load Acme Demo Analysis</p>
-            <p className="text-[11px] text-muted-foreground font-mono">Provision a working sample workspace into this org</p>
+            <p className="text-sm font-semibold text-foreground">
+              {selectedRepo ? "Repo Analysis Not Ready" : "Connect Your First Repo"}
+            </p>
+            <p className="text-[11px] text-muted-foreground font-mono">
+              {selectedRepo ? "Use repo sync to attach analysis to the selected project" : "Connect a GitHub repo to bootstrap this workspace"}
+            </p>
           </div>
         </div>
         <p className="text-sm text-muted-foreground leading-6 mb-5">
-          This org does not have any tracked services yet. Load the Acme demo dataset to populate the dashboard with
-          90 days of cost analysis, attributed commits, PR impact history, and a connected GitHub repo.
+          {selectedRepo
+            ? `The selected repo does not have dashboard analysis yet. Sync ${selectedRepo} from the Repos page to attach heuristic cost attribution and service views to its real GitHub history.`
+            : "This workspace does not have any connected repos yet. Connect a GitHub repo to load real commit and PR history, then attach repo-scoped demo cost analysis to that project."}
         </p>
         <div className="flex items-center gap-3 mb-5 text-[11px] text-muted-foreground font-mono">
           <span className="inline-flex items-center gap-1.5"><Server className="h-3.5 w-3.5 text-primary" /> 4 services</span>
-          <span className="inline-flex items-center gap-1.5"><GitBranch className="h-3.5 w-3.5 text-primary" /> acme/backend</span>
-          <span className="inline-flex items-center gap-1.5"><DollarSign className="h-3.5 w-3.5 text-primary" /> 90-day spend history</span>
+          <span className="inline-flex items-center gap-1.5"><GitBranch className="h-3.5 w-3.5 text-primary" /> real repo history</span>
+          <span className="inline-flex items-center gap-1.5"><DollarSign className="h-3.5 w-3.5 text-primary" /> repo-scoped demo costs</span>
         </div>
-        <button
-          onClick={() => void onLoadDemo()}
-          disabled={loadingDemo}
-          className="flex items-center gap-2 px-5 py-2.5 bg-primary text-primary-foreground rounded-[var(--radius-sm)] text-sm font-medium hover:shadow-[0_0_20px_rgba(34,197,94,0.3)] disabled:opacity-50 transition-all"
+        <Link
+          href={selectedRepo ? `/repos?repo=${encodeURIComponent(selectedRepo)}` : "/repos"}
+          className="inline-flex items-center gap-2 px-5 py-2.5 bg-primary text-primary-foreground rounded-[var(--radius-sm)] text-sm font-medium hover:shadow-[0_0_20px_rgba(34,197,94,0.3)] transition-all"
         >
           <DatabaseZap className="h-4 w-4" />
-          {loadingDemo ? "Loading Demo Data..." : "Load Demo Data"}
-        </button>
+          {selectedRepo ? "Open Repos" : "Connect Repo"}
+        </Link>
         {error && (
           <div className="mt-4 bg-destructive/5 border border-destructive/20 rounded-[var(--radius)] p-4 text-sm text-red-400 font-mono">
             ✗ {error}
@@ -136,7 +138,6 @@ function CostOverviewPageContent() {
   const selectedRepo = searchParams.get("repo");
   const [summaries, setSummaries] = useState<ServiceCostSummary[]>([]);
   const [loading, setLoading] = useState(true);
-  const [loadingDemo, setLoadingDemo] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function load() {
@@ -169,19 +170,6 @@ function CostOverviewPageContent() {
     void load();
   }, [authLoading, accessToken, selectedRepo]);
 
-  async function handleLoadDemo() {
-    setLoadingDemo(true);
-    setError(null);
-    try {
-      await api.demo.load();
-      await load();
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setLoadingDemo(false);
-    }
-  }
-
   const total = summaries.reduce((sum, row) => sum + row.total_usd, 0);
   const alerts = summaries.filter((summary) => summary.pct_change > 10).length;
 
@@ -201,7 +189,7 @@ function CostOverviewPageContent() {
       ) : authLoading || loading ? (
         <div className="text-muted-foreground text-sm font-mono animate-pulse">Loading analysis...</div>
       ) : summaries.length === 0 ? (
-        <EmptyState loadingDemo={loadingDemo} onLoadDemo={handleLoadDemo} error={error} />
+        <EmptyState selectedRepo={selectedRepo} error={error} />
       ) : (
         <>
           <div className="grid grid-cols-3 gap-4 mb-8">

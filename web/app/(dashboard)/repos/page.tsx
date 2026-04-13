@@ -4,7 +4,7 @@ import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { api, type ConnectedRepo } from "@/lib/api";
 import { useAuth } from "@/components/auth-provider";
-import { Plus, Trash2, GitBranch, RefreshCw, X } from "lucide-react";
+import { Plus, Trash2, GitBranch, RefreshCw, Check, X } from "lucide-react";
 
 export default function ReposPage() {
   return (
@@ -87,7 +87,18 @@ function ReposPageContent() {
     if (!confirm("Disconnect this repo?")) return;
     setDeleting(id);
     try {
+      const disconnectedRepo = repos.find((repo) => repo.id === id);
       await api.repos.disconnect(id);
+      if (disconnectedRepo && selectedRepo === disconnectedRepo.github_full_name) {
+        const remainingRepos = repos.filter((repo) => repo.id !== id);
+        const next = new URLSearchParams(searchParams.toString());
+        if (remainingRepos.length > 0) {
+          next.set("repo", remainingRepos[0].github_full_name);
+        } else {
+          next.delete("repo");
+        }
+        router.replace(`/repos${next.toString() ? `?${next.toString()}` : ""}`);
+      }
       await load();
     } catch (e) {
       setError((e as Error).message);
@@ -242,6 +253,21 @@ function ReposPageContent() {
                   </td>
                   <td className="px-6 py-4 text-right">
                     <div className="flex items-center justify-end gap-2">
+                      <button
+                        onClick={() => {
+                          const next = new URLSearchParams(searchParams.toString());
+                          next.set("repo", r.github_full_name);
+                          router.replace(`/repos?${next.toString()}`);
+                        }}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[var(--radius-sm)] text-[10px] font-mono uppercase tracking-wider border transition-colors ${
+                          selectedRepo === r.github_full_name
+                            ? "bg-primary/10 text-primary border-primary/20"
+                            : "bg-secondary text-muted-foreground border-border hover:text-foreground hover:border-primary/30"
+                        }`}
+                      >
+                        <Check className="h-3 w-3" />
+                        {selectedRepo === r.github_full_name ? "Active" : "Use"}
+                      </button>
                       <button
                         onClick={() => handleSync(r.id)}
                         disabled={syncing === r.id}
