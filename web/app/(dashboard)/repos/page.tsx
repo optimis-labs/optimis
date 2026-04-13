@@ -263,7 +263,7 @@ function ReposPageContent() {
                         onClick={() => {
                           const next = new URLSearchParams(searchParams.toString());
                           next.set("repo", r.github_full_name);
-                          router.replace(`/repos?${next.toString()}`);
+                          router.replace(`/dashboard?${next.toString()}`);
                         }}
                         className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[var(--radius-sm)] text-[10px] font-mono uppercase tracking-wider border transition-colors ${
                           selectedRepo === r.github_full_name

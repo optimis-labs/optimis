@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { api, type ServiceCostSummary } from "@/lib/api";
+import { api, type ConnectedRepo, type ServiceCostSummary } from "@/lib/api";
 import { fmt$, fmtPct } from "@/lib/utils";
 import { Sparkline } from "@/components/sparkline";
 import { useAuth } from "@/components/auth-provider";
@@ -138,7 +138,15 @@ function CostOverviewPageContent() {
   const selectedRepo = searchParams.get("repo");
   const [summaries, setSummaries] = useState<ServiceCostSummary[]>([]);
   const [loading, setLoading] = useState(true);
+  const [bootstrappingRepo, setBootstrappingRepo] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  async function syncSelectedRepo(repo: string) {
+    const repos = await api.repos.list();
+    const selected = repos.find((entry: ConnectedRepo) => entry.github_full_name === repo);
+    if (!selected) return;
+    await api.repos.sync(selected.id);
+  }
 
   async function load() {
     if (!accessToken) {
@@ -156,6 +164,14 @@ function CostOverviewPageContent() {
     setError(null);
     try {
       const nextSummaries = await api.costs.overview(selectedRepo, "30d");
+      if (nextSummaries.length === 0 && bootstrappingRepo !== selectedRepo) {
+        setBootstrappingRepo(selectedRepo);
+        await syncSelectedRepo(selectedRepo);
+        const hydratedSummaries = await api.costs.overview(selectedRepo, "30d");
+        hydratedSummaries.sort((a, b) => b.total_usd - a.total_usd);
+        setSummaries(hydratedSummaries);
+        return;
+      }
       nextSummaries.sort((a, b) => b.total_usd - a.total_usd);
       setSummaries(nextSummaries);
     } catch (e) {
@@ -167,6 +183,7 @@ function CostOverviewPageContent() {
 
   useEffect(() => {
     if (authLoading) return;
+    setBootstrappingRepo(null);
     void load();
   }, [authLoading, accessToken, selectedRepo]);
 
@@ -186,7 +203,7 @@ function CostOverviewPageContent() {
 
       {!selectedRepo && !authLoading ? (
         <div className="text-muted-foreground text-sm font-mono">Select a repo to view dashboard analysis.</div>
-      ) : authLoading || loading ? (
+      ) : authLoading || loading || bootstrappingRepo === selectedRepo ? (
         <div className="text-muted-foreground text-sm font-mono animate-pulse">Loading analysis...</div>
       ) : summaries.length === 0 ? (
         <EmptyState selectedRepo={selectedRepo} error={error} />
