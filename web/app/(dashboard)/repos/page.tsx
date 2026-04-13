@@ -4,7 +4,7 @@ import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { api, type ConnectedRepo } from "@/lib/api";
 import { useAuth } from "@/components/auth-provider";
-import { Plus, Trash2, GitBranch, RefreshCw, Check, X } from "lucide-react";
+import { Plus, Trash2, GitBranch, RefreshCw, Check, Sparkles, X } from "lucide-react";
 
 export default function ReposPage() {
   return (
@@ -242,6 +242,12 @@ function ReposPageContent() {
                     <p className={`text-sm font-medium font-mono ${selectedRepo === r.github_full_name ? "text-primary" : "text-foreground"}`}>
                       {r.github_full_name}
                     </p>
+                    {r.is_demo && (
+                      <p className="text-[11px] text-muted-foreground font-mono mt-0.5 inline-flex items-center gap-1.5">
+                        <Sparkles className="h-3 w-3 text-primary" />
+                        Built-in demo repo
+                      </p>
+                    )}
                   </td>
                   <td className="px-6 py-4">
                     <span className="px-2 py-0.5 bg-secondary text-muted-foreground rounded-[var(--radius-sm)] text-[11px] font-mono border border-border">
@@ -277,7 +283,7 @@ function ReposPageContent() {
                       </button>
                       <button
                         onClick={() => handleDisconnect(r.id)}
-                        disabled={deleting === r.id}
+                        disabled={deleting === r.id || r.is_demo}
                         className="text-muted-foreground hover:text-red-400 transition-colors disabled:opacity-50 p-1"
                       >
                         <Trash2 className="h-3.5 w-3.5" />

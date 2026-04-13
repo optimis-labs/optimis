@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from supabase import Client
@@ -11,10 +13,23 @@ from app.services.github_sync import sync_connected_repo
 router = APIRouter(tags=["repos"])
 
 
+def build_virtual_demo_repo(org_id: str) -> ConnectedRepoOut:
+    return ConnectedRepoOut(
+        id=0,
+        org_id=org_id,
+        github_full_name="acme/backend",
+        github_default_branch="main",
+        connected_at=datetime.now(timezone.utc).isoformat(),
+        is_demo=True,
+    )
+
+
 @router.get("/repos", response_model=list[ConnectedRepoOut])
 def list_repos(org_id: str = Depends(get_current_org), db: Client = Depends(get_db)):
     res = db.table("connected_repos").select("*").eq("org_id", org_id).order("connected_at", desc=True).execute()
-    return res.data
+    rows = [build_virtual_demo_repo(org_id).model_dump()]
+    rows.extend(res.data)
+    return rows
 
 
 @router.post("/repos", response_model=ConnectedRepoOut, status_code=201)
@@ -52,6 +67,9 @@ def connect_repo(body: ConnectRepoRequest, org_id: str = Depends(get_current_org
 
 @router.post("/repos/{repo_id}/sync", response_model=RepoSyncResult)
 def sync_repo(repo_id: int, org_id: str = Depends(get_current_org), db: Client = Depends(get_db)):
+    if repo_id == 0:
+        result = sync_connected_repo(db, org_id, "acme/backend", "main")
+        return result
     repo = (
         db.table("connected_repos")
         .select("*")

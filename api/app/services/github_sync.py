@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any
 
 import httpx
 
 from app.config import settings
 from app.schemas.github_sync import RepoSyncResult
-from app.services.demo_data import ensure_repo_analysis
+from app.services.demo_data import DEMO_REPO, ensure_repo_analysis
 
 
 def _github_headers() -> dict[str, str]:
@@ -17,6 +18,21 @@ def _github_headers() -> dict[str, str]:
     if settings.github_token:
         headers["Authorization"] = f"Bearer {settings.github_token}"
     return headers
+
+
+def fetch_repo_metadata(repo_full_name: str) -> dict[str, Any]:
+    response = httpx.get(
+        f"https://api.github.com/repos/{repo_full_name}",
+        headers=_github_headers(),
+        timeout=20.0,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+def resolve_default_branch(repo_full_name: str, configured_branch: str) -> str:
+    metadata = fetch_repo_metadata(repo_full_name)
+    return metadata.get("default_branch") or configured_branch
 
 
 def fetch_repo_commits(repo_full_name: str, default_branch: str, limit: int = 50) -> list[dict[str, Any]]:
@@ -97,7 +113,25 @@ def normalize_github_sync_payload(
 
 
 def sync_connected_repo(db: Any, org_id: str, repo_full_name: str, default_branch: str) -> RepoSyncResult:
-    commits = fetch_repo_commits(repo_full_name, default_branch)
+    if repo_full_name == DEMO_REPO:
+        analysis_counts = ensure_repo_analysis(db, org_id, repo_full_name, default_branch)
+        return RepoSyncResult(
+            repo=repo_full_name,
+            commits=analysis_counts["commits"],
+            estimates=analysis_counts["estimates"],
+            services=analysis_counts["services"],
+            cost_records=analysis_counts["cost_records"],
+        )
+
+    try:
+        commits = fetch_repo_commits(repo_full_name, default_branch)
+    except httpx.HTTPStatusError as exc:
+        if exc.response is not None and exc.response.status_code == 404:
+            default_branch = resolve_default_branch(repo_full_name, default_branch)
+            commits = fetch_repo_commits(repo_full_name, default_branch)
+            db.table("connected_repos").update({"github_default_branch": default_branch}).eq("org_id", org_id).eq("github_full_name", repo_full_name).execute()
+        else:
+            raise
     pulls = fetch_repo_pulls(repo_full_name)
     payload = normalize_github_sync_payload(org_id, repo_full_name, default_branch, commits, pulls)
     analysis_counts = ensure_repo_analysis(

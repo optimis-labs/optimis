@@ -119,6 +119,7 @@ export interface ConnectedRepo {
   github_full_name: string;
   github_default_branch: string | null;
   connected_at: string;
+  is_demo?: boolean;
 }
 
 export interface UserInfo {
