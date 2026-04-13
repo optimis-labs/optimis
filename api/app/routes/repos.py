@@ -4,7 +4,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from supabase import Client
 
-from app.auth import get_current_org
+from app.auth import get_current_org, get_github_token
 from app.database import get_db
 from app.schemas.github_sync import RepoSyncResult
 from app.schemas.repo import ConnectRepoRequest, ConnectedRepoOut
@@ -33,7 +33,7 @@ def list_repos(org_id: str = Depends(get_current_org), db: Client = Depends(get_
 
 
 @router.post("/repos", response_model=ConnectedRepoOut, status_code=201)
-def connect_repo(body: ConnectRepoRequest, org_id: str = Depends(get_current_org), db: Client = Depends(get_db)):
+def connect_repo(body: ConnectRepoRequest, org_id: str = Depends(get_current_org), db: Client = Depends(get_db), github_token: str | None = Depends(get_github_token)):
     exists = (
         db.table("connected_repos")
         .select("id")
@@ -51,7 +51,7 @@ def connect_repo(body: ConnectRepoRequest, org_id: str = Depends(get_current_org
         "github_default_branch": body.default_branch,
     }).execute()
     try:
-        sync_connected_repo(db, org_id, body.github_full_name, body.default_branch)
+        sync_connected_repo(db, org_id, body.github_full_name, body.default_branch, github_token=github_token)
     except httpx.HTTPError as exc:
         raise HTTPException(502, f"GitHub sync failed for '{body.github_full_name}': {exc}") from exc
     connected = (
@@ -66,7 +66,7 @@ def connect_repo(body: ConnectRepoRequest, org_id: str = Depends(get_current_org
 
 
 @router.post("/repos/{repo_id}/sync", response_model=RepoSyncResult)
-def sync_repo(repo_id: int, org_id: str = Depends(get_current_org), db: Client = Depends(get_db)):
+def sync_repo(repo_id: int, org_id: str = Depends(get_current_org), db: Client = Depends(get_db), github_token: str | None = Depends(get_github_token)):
     if repo_id == 0:
         result = sync_connected_repo(db, org_id, "acme/backend", "main")
         return result
@@ -87,6 +87,7 @@ def sync_repo(repo_id: int, org_id: str = Depends(get_current_org), db: Client =
             org_id,
             repo_data["github_full_name"],
             repo_data.get("github_default_branch") or "main",
+            github_token=github_token,
         )
     except httpx.HTTPError as exc:
         raise HTTPException(502, f"GitHub sync failed for '{repo_data['github_full_name']}': {exc}") from exc

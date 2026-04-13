@@ -236,22 +236,41 @@ def _service_name_templates(repo_full_name: str) -> dict[str, str]:
     }
 
 
-def _daily_cost(service_slug: str, day: date, rng: random.Random) -> float:
+def _repo_cost_multiplier(repo_full_name: str) -> float:
+    """Derive a deterministic cost multiplier from the repo name so different repos get different cost profiles."""
+    h = sum(ord(c) * (i + 1) for i, c in enumerate(repo_full_name))
+    return 0.4 + (h % 200) / 100  # range: 0.4x to 2.4x
+
+
+def _repo_spike_offset(repo_full_name: str) -> int:
+    """Shift cost spike dates per-repo so patterns differ."""
+    h = sum(ord(c) for c in repo_full_name)
+    return h % 30 - 15  # -15 to +14 days offset
+
+
+def _daily_cost(service_slug: str, day: date, rng: random.Random, repo_full_name: str = DEMO_REPO) -> float:
     svc = next(s for s in SERVICES if s["slug"] == service_slug)
-    base = svc["daily_base"]
+    multiplier = _repo_cost_multiplier(repo_full_name)
+    base = svc["daily_base"] * multiplier
+
+    spike_offset = _repo_spike_offset(repo_full_name)
 
     if service_slug == "auth-service":
-        spike_date = date(2026, 3, 15)
+        spike_date = date(2026, 3, 15) + timedelta(days=spike_offset)
         delta = (day - spike_date).days
         if -1 <= delta <= 2:
             base *= 1.40
         base *= rng.uniform(0.92, 1.08)
     elif service_slug == "payment-api":
         progress = (day - START).days / 90
-        base = 136 + (193 - 136) * progress
+        base_low = 136 * multiplier
+        base_high = 193 * multiplier
+        base = base_low + (base_high - base_low) * progress
         base *= rng.uniform(0.95, 1.05)
     elif service_slug == "media-pipeline":
-        if day.weekday() in (1, 4):
+        # Vary the spike days per repo
+        spike_days = ((spike_offset % 5), (spike_offset % 5 + 3) % 7)
+        if day.weekday() in spike_days:
             base *= rng.uniform(2.5, 4.5)
         else:
             base *= rng.uniform(0.5, 1.1)
@@ -296,7 +315,7 @@ def _build_repo_cost_records(org_id: str, repo_full_name: str) -> list[dict]:
         service_id = _demo_service_id(org_id, repo_full_name, service["slug"])
         for i in range(90):
             day = START + timedelta(days=i)
-            total = _daily_cost(service["slug"], day, rng)
+            total = _daily_cost(service["slug"], day, rng, repo_full_name)
             for resource_type, weight in RESOURCE_WEIGHTS[service["slug"]].items():
                 amount = round(total * weight, 4)
                 cost_records.append(
@@ -365,11 +384,14 @@ def build_repo_demo_payload(
             for commit in COMMITS_DATA
         ]
     if estimates is None:
+        multiplier = _repo_cost_multiplier(repo_full_name)
         estimates = [
             {
                 **estimate,
                 "repo": repo_full_name,
                 "org_id": org_id,
+                "total_delta_usd": round(estimate["total_delta_usd"] * multiplier, 2) if estimate["total_delta_usd"] is not None else None,
+                "actual_delta_usd": round(estimate["actual_delta_usd"] * multiplier, 2) if estimate.get("actual_delta_usd") is not None else None,
             }
             for estimate in PR_ESTIMATES
         ]

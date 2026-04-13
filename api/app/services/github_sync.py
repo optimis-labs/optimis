@@ -12,13 +12,14 @@ from app.schemas.github_sync import RepoSyncResult
 from app.services.demo_data import DEMO_REPO, ensure_repo_analysis
 
 
-def _github_headers() -> dict[str, str]:
+def _github_headers(token: str | None = None) -> dict[str, str]:
     headers = {
         "Accept": "application/vnd.github+json",
         "User-Agent": "optimis-mvp",
     }
-    if settings.github_token:
-        headers["Authorization"] = f"Bearer {settings.github_token}"
+    effective_token = token or settings.github_token
+    if effective_token:
+        headers["Authorization"] = f"Bearer {effective_token}"
     return headers
 
 
@@ -30,43 +31,46 @@ def _gh_cli_get(path: str, params: dict[str, Any] | None = None) -> Any:
     return json.loads(result.stdout)
 
 
-def _github_get(path: str, params: dict[str, Any] | None = None) -> Any:
+def _github_get(path: str, params: dict[str, Any] | None = None, token: str | None = None) -> Any:
     url = f"https://api.github.com/{path}"
+    effective_token = token or settings.github_token
     try:
         response = httpx.get(
             url,
             params=params,
-            headers=_github_headers(),
+            headers=_github_headers(effective_token),
             timeout=20.0,
         )
         response.raise_for_status()
         return response.json()
     except httpx.HTTPStatusError:
-        if settings.github_token:
+        if effective_token:
             raise
         return _gh_cli_get(path, params)
 
 
-def fetch_repo_metadata(repo_full_name: str) -> dict[str, Any]:
-    return _github_get(f"repos/{repo_full_name}")
+def fetch_repo_metadata(repo_full_name: str, token: str | None = None) -> dict[str, Any]:
+    return _github_get(f"repos/{repo_full_name}", token=token)
 
 
-def resolve_default_branch(repo_full_name: str, configured_branch: str) -> str:
-    metadata = fetch_repo_metadata(repo_full_name)
+def resolve_default_branch(repo_full_name: str, configured_branch: str, token: str | None = None) -> str:
+    metadata = fetch_repo_metadata(repo_full_name, token=token)
     return metadata.get("default_branch") or configured_branch
 
 
-def fetch_repo_commits(repo_full_name: str, default_branch: str, limit: int = 50) -> list[dict[str, Any]]:
+def fetch_repo_commits(repo_full_name: str, default_branch: str, limit: int = 50, token: str | None = None) -> list[dict[str, Any]]:
     return _github_get(
         f"repos/{repo_full_name}/commits",
         {"sha": default_branch, "per_page": limit},
+        token=token,
     )
 
 
-def fetch_repo_pulls(repo_full_name: str, limit: int = 25) -> list[dict[str, Any]]:
+def fetch_repo_pulls(repo_full_name: str, limit: int = 25, token: str | None = None) -> list[dict[str, Any]]:
     pulls = _github_get(
         f"repos/{repo_full_name}/pulls",
         {"state": "closed", "sort": "updated", "direction": "desc", "per_page": limit},
+        token=token,
     )
     return [pull for pull in pulls if pull.get("merged_at")]
 
@@ -125,7 +129,7 @@ def normalize_github_sync_payload(
     }
 
 
-def sync_connected_repo(db: Any, org_id: str, repo_full_name: str, default_branch: str) -> RepoSyncResult:
+def sync_connected_repo(db: Any, org_id: str, repo_full_name: str, default_branch: str, github_token: str | None = None) -> RepoSyncResult:
     if repo_full_name == DEMO_REPO:
         analysis_counts = ensure_repo_analysis(db, org_id, repo_full_name, default_branch)
         return RepoSyncResult(
@@ -137,15 +141,15 @@ def sync_connected_repo(db: Any, org_id: str, repo_full_name: str, default_branc
         )
 
     try:
-        commits = fetch_repo_commits(repo_full_name, default_branch)
+        commits = fetch_repo_commits(repo_full_name, default_branch, token=github_token)
     except httpx.HTTPStatusError as exc:
         if exc.response is not None and exc.response.status_code == 404:
-            default_branch = resolve_default_branch(repo_full_name, default_branch)
-            commits = fetch_repo_commits(repo_full_name, default_branch)
+            default_branch = resolve_default_branch(repo_full_name, default_branch, token=github_token)
+            commits = fetch_repo_commits(repo_full_name, default_branch, token=github_token)
             db.table("connected_repos").update({"github_default_branch": default_branch}).eq("org_id", org_id).eq("github_full_name", repo_full_name).execute()
         else:
             raise
-    pulls = fetch_repo_pulls(repo_full_name)
+    pulls = fetch_repo_pulls(repo_full_name, token=github_token)
     payload = normalize_github_sync_payload(org_id, repo_full_name, default_branch, commits, pulls)
     analysis_counts = ensure_repo_analysis(
         db,

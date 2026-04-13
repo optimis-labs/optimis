@@ -1,6 +1,6 @@
 import uuid
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 import jwt
 from supabase import Client, create_client
@@ -9,6 +9,12 @@ from app.config import settings
 from app.database import get_db
 
 bearer = HTTPBearer(auto_error=False)
+
+
+def get_github_token(request: Request) -> str | None:
+    """Extract user's GitHub OAuth token from X-GitHub-Token header, fall back to server token."""
+    token = request.headers.get("X-GitHub-Token")
+    return token or settings.github_token or None
 
 
 def _get_auth_user(token: str, db: Client | object):

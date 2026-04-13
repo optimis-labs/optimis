@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { setApiToken } from "@/lib/api";
+import { setApiToken, setProviderToken } from "@/lib/api";
 import type { User } from "@supabase/supabase-js";
 
 const AuthContext = createContext<{
@@ -30,6 +30,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(session?.user ?? null);
       setAccessToken(session?.access_token ?? null);
       setApiToken(session?.access_token ?? null);
+      setProviderToken(session?.provider_token ?? null);
       setLoading(false);
     });
 
@@ -39,6 +40,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(session?.user ?? null);
       setAccessToken(session?.access_token ?? null);
       setApiToken(session?.access_token ?? null);
+      setProviderToken(session?.provider_token ?? null);
       setLoading(false);
     });
 

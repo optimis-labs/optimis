@@ -3,14 +3,21 @@ import { createClient as createSupabaseClient } from "@/lib/supabase/client";
 const BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/v1";
 
 let _token: string | null = null;
+let _providerToken: string | null = null;
 const _supabase = typeof window === "undefined" ? null : createSupabaseClient();
 
 export function setApiToken(token: string | null) {
   _token = token;
 }
 
+export function setProviderToken(token: string | null) {
+  _providerToken = token;
+}
+
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   let token = _token;
+
+  let providerToken = _providerToken;
 
   if (_supabase) {
     const {
@@ -20,6 +27,7 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
     if (token !== _token) {
       _token = token;
     }
+    providerToken = session?.provider_token ?? providerToken;
   }
 
   const headers: Record<string, string> = {
@@ -28,6 +36,9 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   };
   if (token) {
     headers["Authorization"] = `Bearer ${token}`;
+  }
+  if (providerToken) {
+    headers["X-GitHub-Token"] = providerToken;
   }
   const res = await fetch(`${BASE}${path}`, {
     ...init,

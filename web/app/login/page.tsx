@@ -16,7 +16,10 @@ export default function LoginPage() {
   async function handleGitHub() {
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "github",
-      options: { redirectTo: `${window.location.origin}/auth/callback` },
+      options: {
+        redirectTo: `${window.location.origin}/auth/callback`,
+        scopes: "repo",
+      },
     });
     if (error) setError(error.message);
   }
