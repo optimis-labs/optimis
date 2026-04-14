@@ -49,10 +49,13 @@ def _github_get(
         )
         response.raise_for_status()
         return response.json()
-    except httpx.HTTPStatusError:
+    except httpx.HTTPStatusError as exc:
         if effective_token or not allow_cli_fallback:
             raise
-        return _gh_cli_get(path, params)
+        try:
+            return _gh_cli_get(path, params)
+        except FileNotFoundError:
+            raise exc
 
 
 def fetch_repo_metadata(repo_full_name: str, token: str | None = None) -> dict[str, Any]:

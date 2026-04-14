@@ -77,6 +77,27 @@ def test_fetch_repo_metadata_falls_back_to_gh_cli_when_http_repo_lookup_404s(mon
     assert metadata["default_branch"] == "main"
 
 
+def test_fetch_repo_metadata_preserves_http_error_when_gh_is_unavailable(monkeypatch):
+    request = httpx.Request("GET", "https://api.github.com/repos/optimis-labs/acme-demo")
+    response = httpx.Response(404, request=request)
+
+    def fail_http(*_args, **_kwargs):
+        raise httpx.HTTPStatusError("not found", request=request, response=response)
+
+    monkeypatch.setattr(github_sync.settings, "github_token", "")
+    monkeypatch.setattr(github_sync.httpx, "get", fail_http)
+    monkeypatch.setattr(
+        github_sync.subprocess,
+        "run",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(FileNotFoundError(2, "No such file or directory", "gh")),
+    )
+
+    with pytest.raises(httpx.HTTPStatusError) as exc_info:
+        github_sync.fetch_repo_metadata("optimis-labs/acme-demo")
+
+    assert exc_info.value.response.status_code == 404
+
+
 def test_fetch_repo_commits_does_not_fall_back_to_gh_cli_on_http_404(monkeypatch):
     request = httpx.Request("GET", "https://api.github.com/repos/optimis-labs/acme-demo/commits")
     response = httpx.Response(404, request=request)
