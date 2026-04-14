@@ -1,11 +1,14 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { api, type PREstimate } from "@/lib/api";
 import { useAuth } from "@/components/auth-provider";
 import { fmt$, fmtDate } from "@/lib/utils";
-import { CheckCircle, XCircle, MessageSquare, FileText } from "lucide-react";
+import { CheckCircle, XCircle, MessageSquare, FileText, RefreshCw } from "lucide-react";
+import { PRDetailDrawer } from "@/components/pr-detail-drawer";
+
+const POLL_INTERVAL_MS = 30_000;
 
 export default function EstimatesPage() {
   return (
@@ -22,26 +25,51 @@ function EstimatesPageContent() {
   const [estimates, setEstimates] = useState<PREstimate[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [selected, setSelected] = useState<PREstimate | null>(null);
+  const inFlight = useRef(false);
+
+  const load = useCallback(
+    async (opts: { silent?: boolean } = {}) => {
+      if (!selectedRepo || !accessToken) return;
+      if (inFlight.current) return;
+      inFlight.current = true;
+      if (opts.silent) setRefreshing(true);
+      else setLoading(true);
+      try {
+        const rows = await api.estimates.list(selectedRepo);
+        setEstimates(rows);
+        setLastRefresh(new Date());
+        setError(null);
+      } catch (e) {
+        setError((e as Error).message);
+      } finally {
+        inFlight.current = false;
+        if (opts.silent) setRefreshing(false);
+        else setLoading(false);
+      }
+    },
+    [selectedRepo, accessToken],
+  );
 
   useEffect(() => {
     if (authLoading) return;
-    if (!accessToken) {
+    if (!accessToken || !selectedRepo) {
       setEstimates([]);
       setLoading(false);
       return;
     }
-    if (!selectedRepo) {
-      setEstimates([]);
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    setError(null);
-    api.estimates.list(selectedRepo)
-      .then(setEstimates)
-      .catch(e => setError((e as Error).message))
-      .finally(() => setLoading(false));
-  }, [authLoading, accessToken, selectedRepo]);
+    void load();
+  }, [authLoading, accessToken, selectedRepo, load]);
+
+  useEffect(() => {
+    if (!selectedRepo || !accessToken) return;
+    const id = setInterval(() => {
+      if (document.visibilityState === "visible") void load({ silent: true });
+    }, POLL_INTERVAL_MS);
+    return () => clearInterval(id);
+  }, [selectedRepo, accessToken, load]);
 
   const pass = estimates.filter(e => e.gate_status === "pass").length;
   const fail = estimates.filter(e => e.gate_status === "fail").length;
@@ -53,8 +81,21 @@ function EstimatesPageContent() {
           <span className="h-px w-6 bg-gradient-to-r from-primary to-accent-secondary" />
           <span className="text-[10px] text-primary uppercase tracking-[0.2em] font-mono font-medium">Estimates</span>
         </div>
-        <h1 className="text-3xl font-bold text-foreground tracking-tight">PR Impact Log</h1>
-        <p className="text-sm text-muted-foreground mt-1 font-mono">Cost delta per pull request</p>
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <h1 className="text-3xl font-bold text-foreground tracking-tight">PR Impact Log</h1>
+            <p className="text-sm text-muted-foreground mt-1 font-mono">Cost delta per pull request</p>
+          </div>
+          {selectedRepo && (
+            <div className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-widest text-muted-foreground">
+              <span className={`h-1.5 w-1.5 rounded-full ${refreshing ? "bg-primary animate-pulse" : "bg-primary/40"}`} />
+              <RefreshCw className={`h-3 w-3 ${refreshing ? "animate-spin text-primary" : ""}`} />
+              <span>
+                {lastRefresh ? `Live · ${fmtDate(lastRefresh.toISOString())}` : "Live · 30s"}
+              </span>
+            </div>
+          )}
+        </div>
       </div>
 
       <div className="grid grid-cols-3 gap-4 mb-8">
@@ -123,8 +164,15 @@ function EstimatesPageContent() {
               </tr>
             </thead>
             <tbody>
-              {estimates.map((e, i) => (
-                <tr key={e.id} className={`row-hover border-b border-border animate-fade-in-up stagger-${Math.min(i + 1, 8)}`}>
+              {estimates.map((e, i) => {
+                const reduction = e.total_delta_usd != null && e.total_delta_usd < 0;
+                const actualReduction = e.actual_delta_usd != null && e.actual_delta_usd < 0;
+                return (
+                <tr
+                  key={e.id}
+                  onClick={() => setSelected(e)}
+                  className={`row-hover border-b border-border animate-fade-in-up stagger-${Math.min(i + 1, 8)} cursor-pointer ${reduction ? "bg-emerald-500/[0.035]" : ""}`}
+                >
                   <td className="px-6 py-4">
                     <p className="text-sm font-medium text-foreground">{e.pr_title ?? e.repo}</p>
                     <p className="text-[11px] text-muted-foreground mt-0.5 font-mono">
@@ -133,15 +181,15 @@ function EstimatesPageContent() {
                   </td>
                   <td className="px-6 py-4 text-right">
                     {e.total_delta_usd != null ? (
-                      <span className={`text-sm font-mono font-semibold ${e.total_delta_usd > 0 ? "text-red-400" : "text-primary glow-text-subtle"}`}>
+                      <span className={`text-sm font-mono font-semibold ${e.total_delta_usd > 0 ? "text-red-400" : "text-emerald-400 glow-text-emerald"}`}>
                         {e.total_delta_usd > 0 ? "+" : ""}{fmt$(e.total_delta_usd, 0)}
                       </span>
                     ) : <span className="text-muted-foreground font-mono">—</span>}
                   </td>
                   <td className="px-6 py-4 text-right">
                     {e.actual_delta_usd != null ? (
-                      <span className={`text-sm font-mono font-semibold ${e.actual_delta_usd > 0 ? "text-red-400" : "text-primary"}`}>
-                        {e.actual_delta_usd > 0 ? "+" : ""}{fmt$(e.actual_delta_usd, 0)}
+                      <span className={`text-sm font-mono font-semibold ${e.actual_delta_usd > 0 ? "text-red-400" : "text-emerald-400 glow-text-emerald"}`}>
+                        {actualReduction ? "" : e.actual_delta_usd > 0 ? "+" : ""}{fmt$(e.actual_delta_usd, 0)}
                       </span>
                     ) : <span className="text-muted-foreground text-sm font-mono italic">pending</span>}
                   </td>
@@ -169,7 +217,8 @@ function EstimatesPageContent() {
                     {fmtDate(e.estimated_at)}
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
           {estimates.length === 0 && (
@@ -177,6 +226,8 @@ function EstimatesPageContent() {
           )}
         </div>
       )}
+
+      <PRDetailDrawer estimate={selected} onClose={() => setSelected(null)} />
     </div>
   );
 }

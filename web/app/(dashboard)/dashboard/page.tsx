@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { api, type ConnectedRepo, type ServiceCostSummary } from "@/lib/api";
-import { fmt$, fmtPct } from "@/lib/utils";
+import { api, type ConnectedRepo, type PREstimate, type ServiceCostSummary } from "@/lib/api";
+import { fmt$, fmtDate, fmtPct } from "@/lib/utils";
 import { Sparkline } from "@/components/sparkline";
 import { useAuth } from "@/components/auth-provider";
 import {
@@ -16,6 +16,9 @@ import {
   AlertTriangle,
   DatabaseZap,
   GitBranch,
+  XCircle,
+  Zap,
+  ArrowRight,
 } from "lucide-react";
 
 function TrendBadge({ pct }: { pct: number }) {
@@ -140,6 +143,7 @@ function CostOverviewPageContent() {
   const [loading, setLoading] = useState(true);
   const [bootstrappingRepo, setBootstrappingRepo] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [latestFailed, setLatestFailed] = useState<PREstimate | null>(null);
 
   async function syncSelectedRepo(repo: string) {
     const repos = await api.repos.list();
@@ -188,6 +192,32 @@ function CostOverviewPageContent() {
     void load();
   }, [authLoading, accessToken, selectedRepo]);
 
+  useEffect(() => {
+    if (authLoading || !accessToken || !selectedRepo) {
+      setLatestFailed(null);
+      return;
+    }
+    let cancelled = false;
+    const fetchFailed = async () => {
+      try {
+        const rows = await api.estimates.list(selectedRepo);
+        if (cancelled) return;
+        const failed = rows.find((r) => r.gate_status === "fail") ?? null;
+        setLatestFailed(failed);
+      } catch {
+        /* ignore — widget is non-critical */
+      }
+    };
+    void fetchFailed();
+    const id = setInterval(() => {
+      if (document.visibilityState === "visible") void fetchFailed();
+    }, 30_000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [authLoading, accessToken, selectedRepo]);
+
   const total = summaries.reduce((sum, row) => sum + row.total_usd, 0);
   const alerts = summaries.filter((summary) => summary.pct_change > 10).length;
 
@@ -201,6 +231,42 @@ function CostOverviewPageContent() {
         <h1 className="text-3xl font-bold text-foreground tracking-tight">Cost Overview</h1>
         <p className="text-sm text-muted-foreground mt-1 font-mono">Last 30 days · All services</p>
       </div>
+
+      {latestFailed && (
+        <Link
+          href={`/estimates?repo=${encodeURIComponent(selectedRepo ?? "")}`}
+          className="group block mb-6 rounded-[var(--radius)] border border-destructive/30 bg-destructive/5 p-4 hover:bg-destructive/10 hover:shadow-[0_0_24px_rgba(239,68,68,0.2)] transition-all animate-fade-in-up relative overflow-hidden"
+        >
+          <div className="absolute top-0 left-0 w-full h-px bg-gradient-to-r from-destructive/70 via-destructive/20 to-transparent" />
+          <div className="flex items-center gap-4">
+            <div className="h-10 w-10 bg-destructive/10 border border-destructive/30 rounded-[var(--radius-sm)] flex items-center justify-center shrink-0">
+              <XCircle className="h-5 w-5 text-red-400" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 mb-0.5">
+                <span className="h-1.5 w-1.5 bg-red-400 rounded-full animate-pulse" />
+                <span className="text-[10px] text-red-400 uppercase tracking-[0.2em] font-mono font-medium">
+                  Live · Cost Gate Failed
+                </span>
+              </div>
+              <p className="text-sm font-semibold text-foreground truncate">
+                {latestFailed.pr_title ?? `PR #${latestFailed.pr_number}`}
+                {latestFailed.total_delta_usd != null && (
+                  <span className="ml-2 text-red-400 font-mono">
+                    +{fmt$(latestFailed.total_delta_usd, 0)}/mo
+                  </span>
+                )}
+              </p>
+              <p className="text-[11px] text-muted-foreground font-mono mt-0.5 truncate">
+                {latestFailed.repo} · #{latestFailed.pr_number} · {fmtDate(latestFailed.estimated_at)}
+              </p>
+            </div>
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-primary/10 border border-primary/30 text-primary rounded-[var(--radius-sm)] text-[10px] font-mono uppercase tracking-wider font-medium group-hover:bg-primary/15 shrink-0">
+              <Zap className="h-3 w-3" /> Optimize <ArrowRight className="h-3 w-3" />
+            </span>
+          </div>
+        </Link>
+      )}
 
       {!selectedRepo && !authLoading ? (
         <div className="text-muted-foreground text-sm font-mono">Select a repo to view dashboard analysis.</div>
