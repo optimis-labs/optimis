@@ -38,7 +38,7 @@ def estimate(
             "gate_status": gate_status,
             "estimated_at": datetime.now(timezone.utc).isoformat(),
         },
-        on_conflict="repo,pr_number",
+        on_conflict="org_id,repo,pr_number",
     ).execute()
 
     return EstimateResponse(

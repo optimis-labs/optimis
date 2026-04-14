@@ -473,7 +473,7 @@ def ensure_repo_analysis(
 
     estimates = payload["estimates"]
     if estimates:
-        db.table("pr_estimates").upsert(estimates, on_conflict="repo,pr_number").execute()
+        db.table("pr_estimates").upsert(estimates, on_conflict="org_id,repo,pr_number").execute()
 
     db.table("connected_repos").upsert(payload["connected_repo"], on_conflict="org_id,github_full_name").execute()
 
