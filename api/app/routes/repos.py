@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+import subprocess
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
@@ -11,6 +12,15 @@ from app.schemas.repo import ConnectRepoRequest, ConnectedRepoOut
 from app.services.github_sync import sync_connected_repo
 
 router = APIRouter(tags=["repos"])
+
+
+def _raise_github_sync_failure(repo_full_name: str, exc: Exception) -> None:
+    detail = ""
+    if isinstance(exc, subprocess.CalledProcessError):
+        detail = exc.stderr or exc.stdout or str(exc)
+    else:
+        detail = str(exc)
+    raise HTTPException(502, f"GitHub sync failed for '{repo_full_name}': {detail}") from exc
 
 
 def build_virtual_demo_repo(org_id: str) -> ConnectedRepoOut:
@@ -52,8 +62,8 @@ def connect_repo(body: ConnectRepoRequest, org_id: str = Depends(get_current_org
     }).execute()
     try:
         sync_connected_repo(db, org_id, body.github_full_name, body.default_branch, github_token=github_token)
-    except httpx.HTTPError as exc:
-        raise HTTPException(502, f"GitHub sync failed for '{body.github_full_name}': {exc}") from exc
+    except (httpx.HTTPError, subprocess.CalledProcessError) as exc:
+        _raise_github_sync_failure(body.github_full_name, exc)
     connected = (
         db.table("connected_repos")
         .select("*")
@@ -89,8 +99,8 @@ def sync_repo(repo_id: int, org_id: str = Depends(get_current_org), db: Client =
             repo_data.get("github_default_branch") or "main",
             github_token=github_token,
         )
-    except httpx.HTTPError as exc:
-        raise HTTPException(502, f"GitHub sync failed for '{repo_data['github_full_name']}': {exc}") from exc
+    except (httpx.HTTPError, subprocess.CalledProcessError) as exc:
+        _raise_github_sync_failure(repo_data["github_full_name"], exc)
     except Exception as exc:
         # Surface the real error to the client rather than collapsing to a
         # generic 500 — makes it possible to debug from the browser console.

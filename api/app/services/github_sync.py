@@ -31,7 +31,13 @@ def _gh_cli_get(path: str, params: dict[str, Any] | None = None) -> Any:
     return json.loads(result.stdout)
 
 
-def _github_get(path: str, params: dict[str, Any] | None = None, token: str | None = None) -> Any:
+def _github_get(
+    path: str,
+    params: dict[str, Any] | None = None,
+    token: str | None = None,
+    *,
+    allow_cli_fallback: bool = False,
+) -> Any:
     url = f"https://api.github.com/{path}"
     effective_token = token or settings.github_token
     try:
@@ -44,13 +50,13 @@ def _github_get(path: str, params: dict[str, Any] | None = None, token: str | No
         response.raise_for_status()
         return response.json()
     except httpx.HTTPStatusError:
-        if effective_token:
+        if effective_token or not allow_cli_fallback:
             raise
         return _gh_cli_get(path, params)
 
 
 def fetch_repo_metadata(repo_full_name: str, token: str | None = None) -> dict[str, Any]:
-    return _github_get(f"repos/{repo_full_name}", token=token)
+    return _github_get(f"repos/{repo_full_name}", token=token, allow_cli_fallback=True)
 
 
 def resolve_default_branch(repo_full_name: str, configured_branch: str, token: str | None = None) -> str:

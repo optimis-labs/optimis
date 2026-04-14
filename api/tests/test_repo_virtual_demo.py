@@ -16,7 +16,7 @@ def test_build_virtual_demo_repo_exposes_built_in_demo_option():
 def test_resolve_default_branch_prefers_github_default(monkeypatch):
     monkeypatch.setattr(
         "app.services.github_sync.fetch_repo_metadata",
-        lambda repo_full_name: {
+        lambda repo_full_name, token=None: {
             "full_name": repo_full_name,
             "default_branch": "master",
             "updated_at": datetime.now(timezone.utc).isoformat(),
