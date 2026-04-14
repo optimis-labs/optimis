@@ -91,6 +91,14 @@ def sync_repo(repo_id: int, org_id: str = Depends(get_current_org), db: Client =
         )
     except httpx.HTTPError as exc:
         raise HTTPException(502, f"GitHub sync failed for '{repo_data['github_full_name']}': {exc}") from exc
+    except Exception as exc:
+        # Surface the real error to the client rather than collapsing to a
+        # generic 500 — makes it possible to debug from the browser console.
+        import traceback
+        raise HTTPException(
+            500,
+            f"sync_connected_repo crashed: {type(exc).__name__}: {exc}\n{traceback.format_exc()}",
+        ) from exc
 
 
 @router.delete("/repos/{repo_id}", status_code=204)

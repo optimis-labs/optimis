@@ -29,7 +29,20 @@ def estimate(
         db, body.changed_files, body.threshold_pct
     )
 
-    db.table("pr_estimates").upsert(
+    # Delete-then-insert avoids coupling to the unique-constraint name
+    # (migration 003 renamed it from uq_pr_estimates to uq_pr_estimates_org).
+    existing = (
+        db.table("pr_estimates")
+        .select("id")
+        .is_("org_id", "null")
+        .eq("repo", body.repo)
+        .eq("pr_number", body.pr_number)
+        .execute()
+        .data
+    )
+    if existing:
+        db.table("pr_estimates").delete().in_("id", [row["id"] for row in existing]).execute()
+    db.table("pr_estimates").insert(
         {
             "org_id": None,
             "repo": body.repo,
@@ -37,8 +50,7 @@ def estimate(
             "total_delta_usd": total_delta,
             "gate_status": gate_status,
             "estimated_at": datetime.now(timezone.utc).isoformat(),
-        },
-        on_conflict="org_id,repo,pr_number",
+        }
     ).execute()
 
     return EstimateResponse(

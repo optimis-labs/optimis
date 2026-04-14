@@ -473,7 +473,10 @@ def ensure_repo_analysis(
 
     estimates = payload["estimates"]
     if estimates:
-        db.table("pr_estimates").upsert(estimates, on_conflict="org_id,repo,pr_number").execute()
+        # Prior rows for (org_id, repo) were deleted above (line 426), so a
+        # straight insert is safe and avoids coupling to the unique-constraint
+        # name (see migration 003: uq_pr_estimates_org).
+        db.table("pr_estimates").insert(estimates).execute()
 
     db.table("connected_repos").upsert(payload["connected_repo"], on_conflict="org_id,github_full_name").execute()
 
