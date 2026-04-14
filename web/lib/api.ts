@@ -1,4 +1,9 @@
 import { createClient as createSupabaseClient } from "@/lib/supabase/client";
+import {
+  parseProviderTokenCookie,
+  readStoredProviderToken,
+  resolveProviderToken,
+} from "@/lib/provider-token";
 
 const BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/v1";
 
@@ -18,6 +23,14 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   let token = _token;
 
   let providerToken = _providerToken;
+  const cookieProviderToken =
+    typeof document === "undefined"
+      ? null
+      : parseProviderTokenCookie(document.cookie);
+  const storedProviderToken =
+    typeof window === "undefined"
+      ? null
+      : readStoredProviderToken(window.localStorage);
 
   if (_supabase) {
     const {
@@ -27,7 +40,10 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
     if (token !== _token) {
       _token = token;
     }
-    providerToken = session?.provider_token ?? providerToken;
+    providerToken = resolveProviderToken(
+      session?.provider_token,
+      providerToken ?? cookieProviderToken ?? storedProviderToken,
+    );
   }
 
   const headers: Record<string, string> = {

@@ -3,6 +3,12 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { setApiToken, setProviderToken } from "@/lib/api";
+import {
+  parseProviderTokenCookie,
+  readStoredProviderToken,
+  resolveProviderToken,
+  writeStoredProviderToken,
+} from "@/lib/provider-token";
 import type { User } from "@supabase/supabase-js";
 
 const AuthContext = createContext<{
@@ -26,11 +32,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const supabase = createClient();
 
   useEffect(() => {
+    const persistedProviderToken = () => {
+      const cookieToken = parseProviderTokenCookie(document.cookie);
+      const storedToken = readStoredProviderToken(window.localStorage);
+      return cookieToken ?? storedToken;
+    };
+
     supabase.auth.getSession().then(({ data: { session } }) => {
       setUser(session?.user ?? null);
       setAccessToken(session?.access_token ?? null);
       setApiToken(session?.access_token ?? null);
-      setProviderToken(session?.provider_token ?? null);
+      const providerToken = session
+        ? resolveProviderToken(session.provider_token, persistedProviderToken())
+        : null;
+      writeStoredProviderToken(window.localStorage, providerToken);
+      setProviderToken(providerToken);
       setLoading(false);
     });
 
@@ -40,7 +56,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(session?.user ?? null);
       setAccessToken(session?.access_token ?? null);
       setApiToken(session?.access_token ?? null);
-      setProviderToken(session?.provider_token ?? null);
+      const providerToken = session
+        ? resolveProviderToken(session.provider_token, persistedProviderToken())
+        : null;
+      writeStoredProviderToken(window.localStorage, providerToken);
+      setProviderToken(providerToken);
       setLoading(false);
     });
 

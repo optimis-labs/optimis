@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { PROVIDER_TOKEN_COOKIE } from "@/lib/provider-token";
 import { createClient } from "@/lib/supabase/server";
 
 export async function GET(request: Request) {
@@ -8,9 +9,20 @@ export async function GET(request: Request) {
 
   if (code) {
     const supabase = await createClient();
-    const { error } = await supabase.auth.exchangeCodeForSession(code);
+    const { data, error } = await supabase.auth.exchangeCodeForSession(code);
     if (!error) {
-      return NextResponse.redirect(`${origin}${next}`);
+      const response = NextResponse.redirect(`${origin}${next}`);
+      const providerToken = data.session?.provider_token;
+
+      if (providerToken) {
+        response.cookies.set(PROVIDER_TOKEN_COOKIE, providerToken, {
+          path: "/",
+          sameSite: "lax",
+          secure: process.env.NODE_ENV === "production",
+        });
+      }
+
+      return response;
     }
   }
 
