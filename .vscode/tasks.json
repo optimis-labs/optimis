@@ -1,0 +1,79 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "api: install deps",
+      "type": "shell",
+      "command": "python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'",
+      "options": { "cwd": "${workspaceFolder}/api" },
+      "problemMatcher": []
+    },
+    {
+      "label": "api: run migrations",
+      "type": "shell",
+      "command": ".venv/bin/alembic upgrade head",
+      "options": { "cwd": "${workspaceFolder}/api" },
+      "problemMatcher": [],
+      "dependsOn": ["api: install deps"]
+    },
+    {
+      "label": "api: seed demo data",
+      "type": "shell",
+      "command": ".venv/bin/python -m seed.seed",
+      "options": { "cwd": "${workspaceFolder}/api" },
+      "problemMatcher": []
+    },
+    {
+      "label": "api: start",
+      "type": "shell",
+      "command": ".venv/bin/uvicorn app.main:app --reload --port 8000",
+      "options": { "cwd": "${workspaceFolder}/api" },
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "uvicorn",
+        "pattern": [{ "regexp": ".", "file": 1, "location": 2, "message": 3 }],
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": "Uvicorn running",
+          "endsPattern": "Application startup complete"
+        }
+      },
+      "presentation": { "reveal": "always", "panel": "dedicated" }
+    },
+    {
+      "label": "api: test estimate_preview",
+      "type": "shell",
+      "command": ".venv/bin/pytest tests/test_estimate_preview.py -v",
+      "options": { "cwd": "${workspaceFolder}/api" },
+      "problemMatcher": []
+    },
+    {
+      "label": "extension: install deps",
+      "type": "shell",
+      "command": "npm install --cache /tmp/optimis-npm-cache",
+      "options": { "cwd": "${workspaceFolder}/extension" },
+      "problemMatcher": []
+    },
+    {
+      "label": "extension: build",
+      "type": "shell",
+      "command": "npm run build",
+      "options": { "cwd": "${workspaceFolder}/extension" },
+      "problemMatcher": []
+    },
+    {
+      "label": "extension: package vsix",
+      "type": "shell",
+      "command": "npm run package",
+      "options": { "cwd": "${workspaceFolder}/extension" },
+      "problemMatcher": []
+    },
+    {
+      "label": "extension: install vsix",
+      "type": "shell",
+      "command": "code --install-extension optimis-vscode-0.1.0.vsix || '/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code' --install-extension optimis-vscode-0.1.0.vsix",
+      "options": { "cwd": "${workspaceFolder}/extension" },
+      "problemMatcher": []
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "optimis.apiUrl": "http://localhost:8000",
+  "optimis.apiKey": "dev-secret-key",
+  "optimis.repo": "optimis-labs/optimis",
+  "optimis.baseBranch": "main",
+  "optimis.debounceMs": 1000,
+  "optimis.enabled": true,
+
+  "python.defaultInterpreterPath": "${workspaceFolder}/api/.venv/bin/python",
+  "files.exclude": {
+    "**/__pycache__": true,
+    "**/.pytest_cache": true,
+    "**/node_modules": true
+  }
+}

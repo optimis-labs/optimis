@@ -1,0 +1,81 @@
+{
+  "name": "optimis-vscode",
+  "displayName": "Optimis",
+  "description": "Pre-deployment cloud cost visibility in your editor.",
+  "version": "0.1.0",
+  "publisher": "optimis-labs",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "configuration": {
+      "title": "Optimis",
+      "properties": {
+        "optimis.apiUrl": {
+          "type": "string",
+          "default": "https://api.optimis.dev",
+          "description": "Optimis API base URL (no trailing /v1)."
+        },
+        "optimis.apiKey": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Your Optimis API key. Paste the same bearer key used by the GitHub Action."
+        },
+        "optimis.repo": {
+          "type": "string",
+          "default": "",
+          "description": "owner/repo — used as the repo field in estimate requests."
+        },
+        "optimis.baseBranch": {
+          "type": "string",
+          "default": "main",
+          "description": "Branch to diff against (e.g. main, master)."
+        },
+        "optimis.debounceMs": {
+          "type": "number",
+          "default": 1000,
+          "description": "Debounce delay (ms) after save before estimating."
+        },
+        "optimis.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable automatic estimation on save."
+        }
+      }
+    },
+    "commands": [
+      {
+        "command": "optimis.estimateNow",
+        "title": "Optimis: Estimate Cost Impact"
+      },
+      {
+        "command": "optimis.openDashboard",
+        "title": "Optimis: Open Dashboard for Service"
+      },
+      {
+        "command": "optimis.showOutput",
+        "title": "Optimis: Show Output Log"
+      }
+    ]
+  },
+  "scripts": {
+    "build": "node esbuild.js",
+    "watch": "node esbuild.js --watch",
+    "package": "npm run build && vsce package --no-dependencies",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.85.0",
+    "@vscode/vsce": "^3.0.0",
+    "esbuild": "^0.24.0",
+    "typescript": "^5.4.0"
+  }
+}
