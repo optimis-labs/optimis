@@ -1,6 +1,6 @@
 # Setting up the Optimis VS Code extension
 
-You're reading this because you cloned the repo and want to try the VS Code extension on your machine. The `.vsix` ships in the repo, and the workspace's `.vscode/` folder has all the wiring — the only thing you need to supply is a Supabase connection.
+You're reading this because you cloned the repo and want to try the VS Code extension on your machine. The `.vsix` ships in the repo, and the workspace's `.vscode/` folder has the extension wiring. The extension itself talks to the local Optimis API; the API is what needs Supabase credentials.
 
 Total setup time: ~10 minutes if you already have a Supabase project, ~25 minutes if you don't.
 
@@ -69,7 +69,7 @@ Preview endpoint check:
 curl -s -X POST http://localhost:8000/v1/estimate/preview \
   -H "Authorization: Bearer dev-secret-key" \
   -H "Content-Type: application/json" \
-  -d '{"repo":"acme/backend","changed_files":[{"path":"lambdas/auth/handler.py","change_type":"application"}],"threshold_pct":10.0}'
+  -d '{"repo":"optimis-labs/optimis","changed_files":[{"path":"api/app/routes/repos.py","change_type":"application"}],"threshold_pct":10.0}'
 ```
 
 Expect a JSON response with `total_delta_usd`, `services[]`, `gate_status`, `estimated_at`.
@@ -98,19 +98,18 @@ Steps:
 2. If the status bar shows `Optimis: set up`, click it and walk through the prompts.
 3. Open the Output panel: `Cmd+Shift+U` → select **Optimis** from the dropdown. Keep this visible.
 4. Create a feature branch: `git checkout -b test-optimis`.
-5. The demo seed creates services with `repo_paths` like `lambdas/auth/**`. Create or edit a file that matches — e.g.:
+5. For the `optimis-labs/optimis` workspace, the demo repo paths now map to real folders in this repo. Create or edit a file that matches one of them — e.g.:
 
    ```bash
-   mkdir -p lambdas/auth
-   echo "def handler(event, ctx): return {}" > lambdas/auth/handler.py
-   git add lambdas/auth/handler.py
+   mkdir -p api/app/routes
+   echo "# extension smoke test" >> api/app/routes/repos.py
    ```
 
 6. Open that file in VS Code, make any edit, save (`Cmd+S`).
 7. Within ~1 second the status bar (bottom right) should show something like:
 
    ```
-   $(graph) +$100/mo  Auth Service
+   $(graph) +$150/mo  Optimis API
    ```
 
 8. Hover over any line in the saved file → tooltip with per-service breakdown (delta, confidence, method).

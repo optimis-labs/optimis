@@ -2,6 +2,8 @@
 
 Pre-deployment cloud cost visibility in your editor. On file save, the extension diffs your current branch against `main`, sends the changed files to the Optimis estimation API, and shows the estimated monthly cost impact in the status bar.
 
+The extension does not talk to Supabase directly. It talks to the Optimis API, and the API uses Supabase-backed service and cost data.
+
 **Status:** v0.1 internal dogfood MVP.
 
 ## What it does

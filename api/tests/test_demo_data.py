@@ -17,6 +17,21 @@ def test_build_repo_demo_payload_uses_connected_repo_name():
     }
 
 
+def test_build_repo_demo_payload_uses_repo_specific_paths_for_optimis():
+    payload = demo_data.build_repo_demo_payload("org-123", "optimis-labs/optimis")
+    repo_paths_by_name = {
+        service["name"]: service["repo_paths"]
+        for service in payload["services"]
+    }
+
+    assert repo_paths_by_name == {
+        "Optimis Auth": ["web/app/auth/", "web/lib/supabase/"],
+        "Optimis API": ["api/app/routes/", "api/app/schemas/"],
+        "Optimis Worker": ["api/app/services/", "api/seed/"],
+        "Optimis Web": ["web/app/(dashboard)/", "web/components/"],
+    }
+
+
 class _FakeResponse:
     def __init__(self, data):
         self.data = data

@@ -236,6 +236,18 @@ def _service_name_templates(repo_full_name: str) -> dict[str, str]:
     }
 
 
+def _service_repo_paths(repo_full_name: str) -> dict[str, list[str]]:
+    if repo_full_name == "optimis-labs/optimis":
+        return {
+            "auth-service": ["web/app/auth/", "web/lib/supabase/"],
+            "payment-api": ["api/app/routes/", "api/app/schemas/"],
+            "media-pipeline": ["api/app/services/", "api/seed/"],
+            "notification-svc": ["web/app/(dashboard)/", "web/components/"],
+        }
+
+    return {service["slug"]: service["repo_paths"] for service in SERVICES}
+
+
 def _repo_cost_multiplier(repo_full_name: str) -> float:
     """Derive a deterministic cost multiplier from the repo name so different repos get different cost profiles."""
     h = sum(ord(c) * (i + 1) for i, c in enumerate(repo_full_name))
@@ -295,13 +307,14 @@ def _upsert_commits(db: Client):
 
 def _build_repo_services(org_id: str, repo_full_name: str) -> list[dict]:
     service_names = _service_name_templates(repo_full_name)
+    service_repo_paths = _service_repo_paths(repo_full_name)
     return [
         {
             "id": _demo_service_id(org_id, repo_full_name, service["slug"]),
             "org_id": org_id,
             "name": service_names[service["slug"]],
             "team": service["team"],
-            "repo_paths": service["repo_paths"],
+            "repo_paths": service_repo_paths[service["slug"]],
             "aws_tags": service["aws_tags"],
         }
         for service in SERVICES
