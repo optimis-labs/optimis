@@ -52,6 +52,14 @@
     },
     "commands": [
       {
+        "command": "optimis.setup",
+        "title": "Optimis: Set Up Extension"
+      },
+      {
+        "command": "optimis.testConnection",
+        "title": "Optimis: Test Connection"
+      },
+      {
         "command": "optimis.estimateNow",
         "title": "Optimis: Estimate Cost Impact"
       },
@@ -68,6 +76,8 @@
   "scripts": {
     "build": "node esbuild.js",
     "watch": "node esbuild.js --watch",
+    "compile-tests": "tsc -p tsconfig.test.json",
+    "test": "npm run build && npm run compile-tests && node ./scripts/run-extension-tests.js",
     "package": "npm run build && vsce package --no-dependencies",
     "typecheck": "tsc --noEmit"
   },

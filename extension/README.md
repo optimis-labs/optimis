@@ -21,9 +21,33 @@ npm run package
 code --install-extension optimis-vscode-0.1.0.vsix
 ```
 
+## Test
+
+```bash
+cd extension
+npm test
+```
+
+This runs a local extension-host suite against your installed VS Code app. It currently verifies:
+
+- extension activation
+- command registration
+- output-command execution
+- helper behavior for file classification, hover markdown, and status bar rendering
+- the debounced save flow using mocked git diff + preview API dependencies
+- cache reuse on a second save with the same branch diff
+
+If VS Code is not installed in the default location, set `VSCODE_EXECUTABLE` to the app binary first.
+
 ## Configure
 
-Open VS Code settings and set:
+The easiest path is:
+
+1. Run **Optimis: Set Up Extension**
+2. Enter your API URL, API key, repo slug, and base branch
+3. Run **Optimis: Test Connection** if you want to verify the API before saving files
+
+You can still configure manually in VS Code settings:
 
 | Setting | Required | Example |
 |---|---|---|
@@ -36,15 +60,19 @@ Open VS Code settings and set:
 
 ## Commands
 
+- **Optimis: Set Up Extension** — guided setup for API URL, API key, repo, and base branch
+- **Optimis: Test Connection** — checks `GET /health` against your configured API URL
 - **Optimis: Estimate Cost Impact** — manually trigger estimation
 - **Optimis: Open Dashboard for Service** — open dashboard for the top-impacted service
 - **Optimis: Show Output Log** — open the Optimis output channel (cache hit/miss, latency)
 
 ## Troubleshooting
 
+- **Status bar shows `Optimis: set up`**: Click it to run guided setup for the current workspace.
 - **Status bar stays empty**: You're on the base branch, nothing has changed on your branch, or no changed file matches a service's `repo_paths`.
 - **Warning in status bar**: Check `Optimis: Show Output Log` — usually an API key, URL, or network issue.
 - **Latency check**: Open the output channel to see per-request latency logs.
+- **`npm test` can't find VS Code**: Set `VSCODE_EXECUTABLE` to your local VS Code binary, for example `/Applications/Visual Studio Code.app/Contents/MacOS/Electron`.
 
 ## Out of scope for v0.1
 

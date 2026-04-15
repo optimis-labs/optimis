@@ -87,14 +87,18 @@ Workspace settings (`.vscode/settings.json`) are already configured with:
 }
 ```
 
-No user-level config required.
+No user-level config required. If you want to re-enter settings from inside the extension, use:
+
+- **Optimis: Set Up Extension** — guided prompts for API URL, API key, repo, and base branch
+- **Optimis: Test Connection** — verifies the configured API with `GET /health`
 
 Steps:
 
 1. Reload VS Code if you haven't since installing the extension.
-2. Open the Output panel: `Cmd+Shift+U` → select **Optimis** from the dropdown. Keep this visible.
-3. Create a feature branch: `git checkout -b test-optimis`.
-4. The demo seed creates services with `repo_paths` like `lambdas/auth/**`. Create or edit a file that matches — e.g.:
+2. If the status bar shows `Optimis: set up`, click it and walk through the prompts.
+3. Open the Output panel: `Cmd+Shift+U` → select **Optimis** from the dropdown. Keep this visible.
+4. Create a feature branch: `git checkout -b test-optimis`.
+5. The demo seed creates services with `repo_paths` like `lambdas/auth/**`. Create or edit a file that matches — e.g.:
 
    ```bash
    mkdir -p lambdas/auth
@@ -102,18 +106,41 @@ Steps:
    git add lambdas/auth/handler.py
    ```
 
-5. Open that file in VS Code, make any edit, save (`Cmd+S`).
-6. Within ~1 second the status bar (bottom right) should show something like:
+6. Open that file in VS Code, make any edit, save (`Cmd+S`).
+7. Within ~1 second the status bar (bottom right) should show something like:
 
    ```
    $(graph) +$100/mo  Auth Service
    ```
 
-7. Hover over any line in the saved file → tooltip with per-service breakdown (delta, confidence, method).
-8. Save again without editing → **Optimis output channel** logs `[cache hit] reusing last estimate` (no API call).
-9. Click the status bar item → picks a service → opens the dashboard.
+8. Hover over any line in the saved file → tooltip with per-service breakdown (delta, confidence, method).
+9. Save again without editing → **Optimis output channel** logs `[cache hit] reusing last estimate` (no API call).
+10. Click the status bar item → picks a service → opens the dashboard.
 
-## 5. Run the extension tests (optional)
+## 5. Run the automated checks
+
+```bash
+cd extension
+npm test
+```
+
+This launches your local VS Code app in extension test mode and verifies:
+
+- the extension activates
+- the setup, connection, output, and estimate commands are registered
+- the output command runs without throwing
+- core helper behavior for file classification, hover rendering, and status bar formatting
+- a real save event can drive the estimate flow with mocked git/API dependencies
+- a second save with the same diff reuses the cached response instead of calling the API again
+- API-error, empty-diff, missing-config, no-match, and diff-parse-failure paths behave correctly
+
+If VS Code is installed outside the default location, set `VSCODE_EXECUTABLE` first:
+
+```bash
+VSCODE_EXECUTABLE="/Applications/Visual Studio Code.app/Contents/MacOS/Electron" npm test
+```
+
+## 6. Run the API tests (optional)
 
 ```bash
 cd api
@@ -125,7 +152,7 @@ All 5 tests should pass. This covers: API-key enforcement, endpoint routing, est
 
 Or from the command palette: **Tasks: Run Task** → **api: test estimate_preview**.
 
-## 6. Debug the extension itself
+## 7. Debug the extension itself
 
 Use **Run and Debug** (`Cmd+Shift+D`) → pick **Extension: run in Extension Host** and press F5. A second VS Code window opens with a dev build of the extension loaded. Breakpoints work; edit `extension/src/*` and restart the host to pick up changes.
 
@@ -135,7 +162,7 @@ If you want the API attached to the same debugger session, pick the compound **F
 
 | Symptom | Fix |
 |---|---|
-| Status bar shows "configure apiUrl + apiKey" | Reload VS Code window (`Cmd+Shift+P` → Developer: Reload Window). Workspace settings didn't apply yet. |
+| Status bar shows `Optimis: set up` | Click it to run the guided setup flow, or run **Optimis: Set Up Extension** from the command palette. |
 | Status bar empty | You're on `main` (no branch diff), or no changed file matches a service's `repo_paths`. Check **Optimis** output channel. |
 | API returns 500 | Check `api` terminal. Usually Supabase creds — confirm `SUPABASE_URL` and `SUPABASE_SERVICE_KEY` in `api/.env`. |
 | API returns 401 | `Authorization` header missing or wrong. `optimis.apiKey` in VS Code settings must match `API_KEY` in `api/.env`. |

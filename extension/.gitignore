@@ -1,5 +1,6 @@
 node_modules/
 dist/
+out/
 *.vsix
 !optimis-vscode-0.1.0.vsix
 .vscode-test/

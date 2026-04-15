@@ -62,6 +62,13 @@
       "problemMatcher": []
     },
     {
+      "label": "extension: test",
+      "type": "shell",
+      "command": "npm test",
+      "options": { "cwd": "${workspaceFolder}/extension" },
+      "problemMatcher": []
+    },
+    {
       "label": "extension: package vsix",
       "type": "shell",
       "command": "npm run package",

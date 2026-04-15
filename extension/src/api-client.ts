@@ -24,11 +24,15 @@ export interface ApiConfig {
   apiKey: string;
 }
 
+function normalizedBaseUrl(apiUrl: string): string {
+  return apiUrl.replace(/\/+$/, "");
+}
+
 export async function postEstimatePreview(
   config: ApiConfig,
   body: EstimatePreviewRequest
 ): Promise<EstimatePreviewResponse> {
-  const base = config.apiUrl.replace(/\/+$/, "");
+  const base = normalizedBaseUrl(config.apiUrl);
   const res = await fetch(`${base}/v1/estimate/preview`, {
     method: "POST",
     headers: {
@@ -43,4 +47,19 @@ export async function postEstimatePreview(
     throw new Error(`Optimis API ${res.status}: ${text}`);
   }
   return (await res.json()) as EstimatePreviewResponse;
+}
+
+export async function checkApiHealth(config: ApiConfig): Promise<void> {
+  const base = normalizedBaseUrl(config.apiUrl);
+  const res = await fetch(`${base}/health`, {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${config.apiKey}`,
+    },
+  });
+
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`Optimis API ${res.status}: ${text}`);
+  }
 }
