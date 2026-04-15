@@ -16,3 +16,4 @@ landing/dist/
 # Agent skills (local tooling, not source code)
 .agents/
 skills-lock.json
+.worktrees/
