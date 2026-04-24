@@ -159,19 +159,29 @@ This script populates the same tables that M4 CUR ingestion will write to. Used 
 
 Location: `api/scripts/seed_acme_demo.py`
 
-Generates 14 days of data across 3 services (`api`, `worker`, `billing`):
+**Real-commit-backed** since 2026-04-24 — pulls actual SHAs, authors, emails
+and messages from `github.com/optimis-labs/acme-demo`. Only the deploy
+timestamps and dollar amounts are fabricated, and the dollar amounts
+reconcile to the cent so the dashboard hero number == sum of attributions.
 
-- ~20 commits with realistic messages + authors
-- ~12 deploys tied to commits, mix of Bucket A (IaC changes) and Bucket B (code changes)
-- Hourly `resource_costs` rows spanning 14 days
-- Corresponding `commit_attributions` rows
+Seeds 10 real commits across 3 services (`acme-storefront`, `acme-orders`,
+`acme-images`):
 
-**Scripted narrative (these are the demo beats — get them right):**
+- 10 commits (real SHAs, authors from the acme-demo repo)
+- 10 deploys, mix of Bucket A (IaC) and Bucket B (code change)
+- 288 `resource_costs` rows spanning 7 days (sized to match the
+  attribution totals + sensible baseline)
+- 20 `commit_attributions` rows covering all 5 narrative beats
 
-1. **"Bad commit"** — RDS instance class change on day -3, drives +$420/mo delta. `method=iac_create` or `method=iac_modify`, `confidence=HIGH`, `bucket=A`. This is the top row on `/dashboard/spend`.
-2. **Ambiguous hour** — three commits co-deployed in the same hour on day -7 with MEDIUM delta, `method=deploy_window_multiple`, `confidence=LOW`, `plausible_candidates` contains all three shas, `bucket=ambiguous`.
-3. **Organic window** — 6-hour traffic spike on day -5 with no deploys → `method=organic`, `confidence=N/A`, `bucket=C`. Non-trivial dollar amount so it shows up in totals.
-4. **Normal baseline** — small deltas across services to fill in the rest so it looks real, not sparse.
+**Scripted narrative (mapped to real acme-demo commits):**
+
+1. **"Bad commit"** — `929c462` "feat: serve full-resolution product images instead of thumbnails", day -3. +$420 over the window via S3 egress + Lambda compute surge. `method=iac_modify`, `confidence=HIGH`, `bucket=A`. Top row on `/dashboard/spend`.
+2. **Ambiguous hour** — `946681` ("perf: hot loop in order detail — per-item product lookup instead of JOIN") + `2cbaa33` ("perf: N+1 queries in product listing — fetch reviews per product instead of JOIN"), co-deployed 21 seconds apart (real GitHub timestamps). `method=deploy_window_multiple`, `confidence=LOW`, `plausible_candidates` contains both shas, `bucket=ambiguous`. Combined +$90.
+3. **Organic window** — no commit, 5-hour traffic spike on day -5 on `acme-storefront`. `method=organic`, `confidence=N/A`, `bucket=C`. +$55.
+4. **Initial infra** — `e018d7c` "initial: acme store demo app", day -7. `method=iac_create`, `confidence=HIGH`, `bucket=A`. +$180 (Lambda + DynamoDB + S3 creation).
+5. **Baseline** — 6 routine fixes/docs commits (`58c4042`, `5bd3436`, etc.) at MEDIUM confidence, Bucket B. +$120 total.
+
+**Reconciliation guarantee:** `sum(commit_attributions.cost_delta_usd) == sum(TARGETS.values()) == $865.00`. Every dollar reconciles, verified by `tests/test_seed_acme_demo.py::test_attribution_reconciles_to_targets`.
 
 **Idempotency:** script wipes seeded rows (tagged with `seeded=true` or by date range) and re-inserts. Never touches real Acme CUR rows.
 
