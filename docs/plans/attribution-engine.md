@@ -5,7 +5,13 @@
 **Goal:** replace seed data with real AWS CUR ingestion and attribute cost movement to specific git commits end-to-end
 **Target milestone:** working demo against a real AWS account running a real public OSS workload (Dify on ECS Fargate)
 
-This plan is the source of truth for building the attribution layer. It is self-contained — a future session can execute from this document cold, without replaying design conversations.
+This plan is the **design source of truth** for the attribution layer. Execution is broken into sprints:
+
+- **Sprint 1 (3 days, demo-ready):** [sprint-1-demo.md](sprint-1-demo.md). Attribution over real Acme CUR, scoped subset.
+- **Sprint 2 (post-demo, onboarding):** [sprint-2-onboarding.md](sprint-2-onboarding.md). CloudFormation, new-customer flow, Slack digest.
+- **Sprint 3 (polish):** edge cases surfaced by customer #1.
+
+Isolated agent sessions should execute from the sprint docs, which reference this document for algorithm (§4.4), schema (§4.5), API shape (§4.6), and the three-bucket mental model (§2). Sprint docs enumerate explicit scope cuts.
 
 ---
 
@@ -237,6 +243,8 @@ provider "aws" {
 This is what makes Bucket A attribution automatic.
 
 ### 4.3 CUR ingestion pipeline
+
+**Target format:** CUR 2.0 (AWS Data Exports) in Parquet with snake_case columns. This is AWS's current export product and matches the schema used below. Legacy CUR 1.0 (CSV.gz, slash-path columns) is supported as fallback for customers on older exports — see [acme-cur-audit.md](acme-cur-audit.md) for an example of handling the legacy format. AWS refreshes CUR 2.0 exports up to **once per day**, so ingestion cron is daily, not hourly.
 
 **Location:** `api/app/services/cur_ingest.py` (new) + cron runner.
 
@@ -621,6 +629,7 @@ Each step waits for CUR to catch up (~2 hours in practice, up to 24h worst case)
 
 ## 7. Deferred / explicitly not in v1
 
+- **Dual-track / live CloudWatch estimation** — explored and dropped. Estimated numbers that later reconcile erode the "method + confidence" moat. Showroom demo + CUR-backed data is sufficient. Revisit only if a real customer asks.
 - **Decorator SDK for code-level cost labeling** — useful as a nicer `.optimis.yml` alternative but doesn't replace the attribution engine. v2+. Integrate with OpenTelemetry when we go there, not a new SDK.
 - **PR-time cost estimator (Bucket A preview)** — existing `action/` code stays, low investment. Not the wedge.
 - **Non-AWS clouds** — AWS-first per ADR-003.
@@ -628,8 +637,10 @@ Each step waits for CUR to catch up (~2 hours in practice, up to 24h worst case)
 - **Real-time / websocket updates** — impossible, CUR is batch.
 - **Team/tenant chargeback views** — crowded market, skip.
 - **GitLab CI, CircleCI, Jenkins** — GitHub Actions only in v1.
-- **EKS Split Cost Allocation** — same API as ECS, but customer setup is different. Do after ECS proves out.
-- **Lambda attribution via version tags** — scoped in, but won't have Split Cost Allocation support (Lambda isn't split-cost eligible). Best we can do: version-level aggregation.
+- **EKS, ECS-on-EC2, Lambda attribution** — ECS Fargate only in v1. EKS later (same API as ECS, different customer setup). Lambda never gets Split Cost Allocation support; best case is version-level aggregation, deferred to v1.1+.
+- **Multi-account / AWS Organizations billing consolidation** — one account per org in v1. Hand-wavy design in §8 risks row is deferred to Sprint 3+.
+- **Resource decommissioning semantics** — when a tagged resource is destroyed, what happens to its historical attribution? Ignore until a real customer surfaces the edge case.
+- **Baseline <14d edge handling** — if resource has <14d of history, Sprint 1 falls back to window-median. Proper seasonal baseline for young resources is deferred.
 
 ---
 

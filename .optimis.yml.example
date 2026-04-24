@@ -1,0 +1,33 @@
+# Optimis configuration
+# Copy this to .optimis.yml in your repo root.
+# Maps code paths to AWS resources so Optimis can attribute cost changes to commits.
+
+version: 1
+
+services:
+  api-service:
+    paths:
+      - "services/api/**"
+      - "shared/api-utils/**"
+    aws:
+      ecs_services: ["api-prod"]
+      rds_instances: ["api-db-prod"]
+      lambda_functions: ["api-*"]
+      s3_buckets: ["api-uploads-prod"]
+      tags_match:
+        - { Project: "api", Env: "prod" }
+
+  worker:
+    paths: ["services/worker/**"]
+    aws:
+      ecs_services: ["worker-prod"]
+      sqs_queues: ["jobs-*"]
+
+attribution:
+  threshold_alert_usd: 500          # alert on commit deltas above this
+  organic_bucket_label: "Baseline growth"
+  confidence_floor: "low"           # suppress below this in digest: low | medium | high
+
+infrastructure:
+  iac_tool: "terraform"             # terraform | cdk | pulumi | none
+  terraform_plan_artifact: "terraform.plan.json"
