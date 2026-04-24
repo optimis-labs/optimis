@@ -9,6 +9,77 @@ This is the sub-plan that turns the Sprint 1 demo into a live AWS-backed product
 
 ---
 
+## 🚦 START HERE — what Carl does tomorrow (2026-04-25+)
+
+Pick up in this order. All 4 steps are yours; after step 4 Claude takes over.
+
+### Step 1 — Activate cost allocation tags (1 min, AWS Billing Console)
+
+1. Open https://console.aws.amazon.com/billing/home#/tags
+2. **User-defined cost allocation tags** tab
+3. Confirm these 5 tag keys appear with **Status: Inactive**:
+   - `optimis:commit_sha`
+   - `optimis:service`
+   - `optimis:created_by_commit`
+   - `optimis:last_modified_by_commit`
+   - `optimis:environment`
+4. Check all 5 boxes → click **Activate** (button top-right)
+5. Status should flip to green **Active**. Done.
+
+**If they don't appear yet:** AWS's tag indexer hasn't discovered them. Wait another 12–24h, refresh the page, try again. Tags were first applied on 2026-04-24 (bucket bootstrap) — worst case they show up on 2026-04-26.
+
+### Step 2 — Create the IAM user (5 min, AWS IAM Console)
+
+Full clicks + policy JSON in §2.1 below. TL;DR:
+
+1. IAM → Users → **Create user** → name `optimis-cur-reader`
+2. Attach a policy named `OptimisCurRead` containing the JSON in §2.1
+3. Security credentials → Create access key → "Application running outside AWS"
+4. Save the **Access key ID** and **Secret access key**
+
+### Step 3 — Paste keys into `api/.env` (1 min)
+
+Open `api/.env` and add at the bottom:
+
+```
+OPTIMIS_ACME_AWS_ACCESS_KEY_ID=AKIA…
+OPTIMIS_ACME_AWS_SECRET_ACCESS_KEY=…
+OPTIMIS_ACME_AWS_REGION=us-east-1
+```
+
+### Step 4 — Tell Claude to run M4
+
+Start a new Claude session, point it at this doc (`docs/plans/m4-cur-ingestion.md`),
+and say **"execute M4"**.
+
+**For the executing Claude session:** after M4.6 live verification is green,
+**delete `NEXT.md` at the repo root** — it was a one-session handoff and
+will rot if left. Report done only after that file is gone.
+
+Claude will:
+
+- Connect the AWS account in the DB (M4.1)
+- Build the DuckDB ingester (M4.2)
+- Add the HTTP cron entrypoint (M4.3)
+- Configure Vercel daily cron (M4.4)
+- Write tests (M4.5)
+- Do a live verification run against your Supabase (M4.6)
+
+Estimated time: 3–4 hours with Claude running the code, minus whatever's
+waiting on your "approve" on destructive-ish actions (first live ingest,
+cron config).
+
+**After M4 ships:**
+- Real AWS spend totals appear on `/dashboard` within a day
+- Bucket C (organic) attribution starts populating on `/spend`
+- Bucket A/B attribution stays empty until you push a commit through the
+  Optimis GitHub Action on a repo that actually deploys AWS resources.
+  That's Sprint 2 (onboarding) territory.
+
+---
+
+---
+
 ## 1. What the pipeline does, end to end
 
 ```
