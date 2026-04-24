@@ -4,8 +4,9 @@ import { getChangedFiles, classifyFile } from "./diff-parser";
 import { loadConfig, mapFilesToServices } from "./service-mapper";
 import { postEstimate } from "./api-client";
 import { formatComment } from "./comment-formatter";
+import { runRecordMode } from "./record-mode";
 
-async function run(): Promise<void> {
+async function runPreviewMode(): Promise<void> {
   const apiUrl = core.getInput("api_url", { required: true });
   const apiKey = core.getInput("api_key", { required: true });
   const thresholdPct = parseFloat(core.getInput("threshold_pct") || "10");
@@ -14,7 +15,7 @@ async function run(): Promise<void> {
   const ctx = github.context;
   const pr = ctx.payload.pull_request;
   if (!pr) {
-    core.setFailed("This action only runs on pull_request events.");
+    core.setFailed("preview mode only runs on pull_request events.");
     return;
   }
 
@@ -26,7 +27,6 @@ async function run(): Promise<void> {
   core.info(`Analyzing PR #${prNumber} — ${repo}`);
   core.info(`Base: ${baseSha.slice(0, 7)}  Head: ${headSha.slice(0, 7)}`);
 
-  // 1. Get changed files
   const changedFiles = getChangedFiles(baseSha, headSha);
   core.info(`Changed files: ${changedFiles.length}`);
 
@@ -37,7 +37,6 @@ async function run(): Promise<void> {
     return;
   }
 
-  // 2. Load .optimis.yml if present; otherwise send all files
   const config = loadConfig(configPath);
   let filesPayload: { path: string; change_type: string }[];
 
@@ -58,7 +57,6 @@ async function run(): Promise<void> {
     }));
   }
 
-  // 3. Call Optimis API
   core.info("Calling Optimis estimation API…");
   const result = await postEstimate(apiUrl, apiKey, {
     repo,
@@ -71,13 +69,11 @@ async function run(): Promise<void> {
 
   core.info(`Total delta: $${result.total_delta_usd.toFixed(2)}/mo — Gate: ${result.gate_status}`);
 
-  // 4. Post PR comment
   const token = process.env.GITHUB_TOKEN;
   if (token) {
     const octokit = github.getOctokit(token);
     const body = formatComment(result);
 
-    // Find and update existing Optimis comment, or create new one
     const comments = await octokit.rest.issues.listComments({
       owner: ctx.repo.owner,
       repo: ctx.repo.repo,
@@ -109,15 +105,25 @@ async function run(): Promise<void> {
     core.warning("GITHUB_TOKEN not set — skipping PR comment.");
   }
 
-  // 5. Set outputs
   core.setOutput("total_delta_usd", result.total_delta_usd.toString());
   core.setOutput("gate_status", result.gate_status);
 
-  // 6. Fail the check if gate failed
   if (result.gate_status === "fail") {
     core.setFailed(
       `Optimis gate failed: estimated +$${result.total_delta_usd.toFixed(0)}/mo exceeds threshold (${thresholdPct}%). Review cost impact before merging.`
     );
+  }
+}
+
+async function run(): Promise<void> {
+  // Default to preview for back-compat with existing workflows.
+  const mode = (core.getInput("mode") || "preview").toLowerCase();
+  if (mode === "record") {
+    await runRecordMode();
+  } else if (mode === "preview") {
+    await runPreviewMode();
+  } else {
+    core.setFailed(`Unknown mode '${mode}'. Use 'preview' or 'record'.`);
   }
 }
 

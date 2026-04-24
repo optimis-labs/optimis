@@ -45,3 +45,56 @@ export async function postEstimate(
 
   return res.json() as Promise<EstimateResponse>;
 }
+
+// --- record mode (M2) ----------------------------------------------------
+
+export interface DeployedResource {
+  type: string;
+  id: string;
+  region: string;
+  account: string;
+}
+
+import type { IacChange } from "./terraform-plan";
+
+export interface DeployManifest {
+  commit_sha: string;
+  repo: string;
+  branch: string;
+  pr_number: number | null;
+  deployed_at: string; // ISO-8601
+  author: string;
+  author_email: string | null;
+  message: string;
+  services_touched: string[];
+  iac_changes: IacChange[];
+  deployed_resources: DeployedResource[];
+  tags_applied: boolean;
+}
+
+export interface DeployResponse {
+  deploy_id: string;
+  bucket_a_estimate_usd: number;
+  tags_applied: boolean;
+}
+
+export async function postDeploy(
+  apiUrl: string,
+  apiKey: string,
+  manifest: DeployManifest
+): Promise<DeployResponse> {
+  const res = await fetch(`${apiUrl}/v1/ingest/deploy`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify(manifest),
+  });
+
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`Optimis API error ${res.status}: ${text}`);
+  }
+  return res.json() as Promise<DeployResponse>;
+}

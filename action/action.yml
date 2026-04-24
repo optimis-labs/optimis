@@ -1,14 +1,20 @@
 name: Optimis
-description: Estimate the cost impact of a pull request and post a comment.
+description: Estimate the cost impact of a pull request (preview) or record a deploy for attribution (record).
 author: Optimis
 
 inputs:
+  mode:
+    description: "preview (PR cost estimate) or record (deploy recording). Default: preview."
+    required: false
+    default: "preview"
   api_url:
     description: Optimis API base URL (e.g. https://api.optimis.io)
     required: true
   api_key:
     description: Optimis API key
     required: true
+
+  # --- preview-mode inputs ---
   threshold_pct:
     description: Cost increase threshold (%) that triggers a gate failure
     required: false
@@ -18,11 +24,31 @@ inputs:
     required: false
     default: ".optimis.yml"
 
+  # --- record-mode inputs ---
+  terraform_plan_json:
+    description: "Path to `terraform show -json` output. Required for Bucket A attribution."
+    required: false
+  deployed_resources_json:
+    description: "JSON array of {type,id,region,account} overriding auto-detection."
+    required: false
+  inject_tags:
+    description: "Whether the caller guarantees optimis:commit_sha tags were applied to deployed resources."
+    required: false
+    default: "true"
+
 outputs:
+  # preview
   total_delta_usd:
-    description: Total estimated monthly cost delta in USD
+    description: Total estimated monthly cost delta in USD (preview mode)
   gate_status:
-    description: "pass or fail"
+    description: "pass or fail (preview mode)"
+  # record
+  deploy_id:
+    description: "Optimis deploy record ID (record mode)"
+  bucket_a_estimate_usd:
+    description: "Sum of IaC-derived cost deltas in USD/mo (record mode)"
+  tags_applied:
+    description: "Whether optimis:commit_sha tags were asserted on deploy (record mode)"
 
 runs:
   using: node20

@@ -178,6 +178,57 @@ export interface RepoSyncResult {
   cost_records: number;
 }
 
+// Attribution engine (M6)
+
+export type Confidence = "HIGH" | "MEDIUM" | "LOW" | "N/A";
+export type Bucket = "A" | "B" | "C" | "ambiguous";
+
+export interface AttributionRow {
+  id: string;
+  commit_sha: string | null;
+  resource_id: string;
+  hour: string;
+  cost_delta_usd: number;
+  method: string;
+  confidence: Confidence;
+  bucket: Bucket;
+  plausible_candidates: string[];
+  author: string | null;
+  author_email: string | null;
+  message: string | null;
+  pr_number: number | null;
+  repo: string | null;
+}
+
+export interface SpendSummaryData {
+  range: string;
+  org_id: string;
+  total_usd: number;
+  prev_total_usd: number;
+  delta_usd: number;
+  pct_change: number;
+  organic_usd: number;
+  top_commits: AttributionRow[];
+  bucket_breakdown: Record<string, number>;
+}
+
+export interface CommitAttributionDetail {
+  commit_sha: string;
+  author: string | null;
+  author_email: string | null;
+  message: string | null;
+  pr_number: number | null;
+  repo: string | null;
+  deployed_at: string | null;
+  total_delta_usd: number;
+  methods: string[];
+  confidence: Confidence;
+  bucket: Bucket;
+  plausible_candidates: string[];
+  attributions: AttributionRow[];
+  timeline: { resource_id: string; hour: string; cost_usd: number }[];
+}
+
 // ── API client ─────────────────────────────────────────────────────────────
 
 export const api = {
@@ -215,6 +266,18 @@ export const api = {
   estimates: {
     list: (repo: string) =>
       req<PREstimate[]>(`/estimates?repo=${encodeURIComponent(repo)}`),
+  },
+  attributions: {
+    list: (params: { from?: string; to?: string; min_confidence?: Confidence; service?: string; limit?: number } = {}) => {
+      const qs = new URLSearchParams(
+        Object.fromEntries(Object.entries(params).filter(([, v]) => v != null)) as Record<string, string>
+      ).toString();
+      return req<AttributionRow[]>(`/attributions${qs ? `?${qs}` : ""}`);
+    },
+    detail: (commitSha: string) =>
+      req<CommitAttributionDetail>(`/attributions/${encodeURIComponent(commitSha)}`),
+    spendSummary: (range: "7d" | "14d" | "30d" = "7d") =>
+      req<SpendSummaryData>(`/spend-summary?range=${range}`),
   },
   repos: {
     list: () => req<ConnectedRepo[]>("/repos"),

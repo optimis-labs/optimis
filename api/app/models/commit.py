@@ -15,3 +15,5 @@ class Commit(Base):
     pr_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
     merged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     message: Mapped[str] = mapped_column(Text, nullable=False)
+    deployed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    author_email: Mapped[str | None] = mapped_column(Text, nullable=True)

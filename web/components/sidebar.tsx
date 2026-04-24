@@ -3,13 +3,14 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { BarChart2, GitBranch, GitCommit, Settings, FileText, Activity } from "lucide-react";
+import { BarChart2, GitBranch, GitCommit, Settings, FileText, Activity, Target } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { UserMenu } from "@/components/user-menu";
 import { RepoSwitcher } from "@/components/repo-switcher";
 
 const nav = [
   { href: "/dashboard", label: "Cost Overview", icon: BarChart2, exact: true },
+  { href: "/spend", label: "Attribution", icon: Target },
   { href: "/commits", label: "Commits", icon: GitCommit },
   { href: "/estimates", label: "PR Impact", icon: FileText },
   { href: "/repos", label: "Repos", icon: GitBranch },

@@ -34043,6 +34043,7 @@ function wrappy (fn, cb) {
 
 Object.defineProperty(exports, "__esModule", ({ value: true }));
 exports.postEstimate = postEstimate;
+exports.postDeploy = postDeploy;
 async function postEstimate(apiUrl, apiKey, body) {
     const res = await fetch(`${apiUrl}/api/v1/estimate`, {
         method: "POST",
@@ -34054,7 +34055,22 @@ async function postEstimate(apiUrl, apiKey, body) {
     });
     if (!res.ok) {
         const text = await res.text();
-        throw new Error(`CostCast API error ${res.status}: ${text}`);
+        throw new Error(`Optimis API error ${res.status}: ${text}`);
+    }
+    return res.json();
+}
+async function postDeploy(apiUrl, apiKey, manifest) {
+    const res = await fetch(`${apiUrl}/v1/ingest/deploy`, {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify(manifest),
+    });
+    if (!res.ok) {
+        const text = await res.text();
+        throw new Error(`Optimis API error ${res.status}: ${text}`);
     }
     return res.json();
 }
@@ -34080,7 +34096,7 @@ function formatComment(result) {
         return `| ${s.service_name} | ${sign}$${s.delta_usd.toFixed(0)}/mo | ${s.confidence} | ${s.method} |`;
     })
         .join("\n");
-    return `## ${gateIcon} CostCast — PR Cost Impact
+    return `## ${gateIcon} Optimis — PR Cost Impact
 
 **Estimated cost delta:** ${sign}$${Math.abs(total_delta_usd).toFixed(0)}/month
 **Gate status:** ${gateLabel}
@@ -34092,7 +34108,7 @@ ${services.length > 0 ? `### By Service
 ${serviceRows}` : "_No services matched changed files._"}
 
 ---
-_[CostCast](https://github.com/bsinek/yc-2026) · Based on 30-day billing baseline · Estimates are approximations_
+_[Optimis](https://github.com/optimis-labs/optimis) · Based on 30-day billing baseline · Estimates are approximations_
 `;
 }
 
@@ -34205,15 +34221,16 @@ const diff_parser_1 = __nccwpck_require__(6290);
 const service_mapper_1 = __nccwpck_require__(1099);
 const api_client_1 = __nccwpck_require__(7475);
 const comment_formatter_1 = __nccwpck_require__(8273);
-async function run() {
+const record_mode_1 = __nccwpck_require__(380);
+async function runPreviewMode() {
     const apiUrl = core.getInput("api_url", { required: true });
     const apiKey = core.getInput("api_key", { required: true });
     const thresholdPct = parseFloat(core.getInput("threshold_pct") || "10");
-    const configPath = core.getInput("costcast_config") || ".costcast.yml";
+    const configPath = core.getInput("optimis_config") || ".optimis.yml";
     const ctx = github.context;
     const pr = ctx.payload.pull_request;
     if (!pr) {
-        core.setFailed("This action only runs on pull_request events.");
+        core.setFailed("preview mode only runs on pull_request events.");
         return;
     }
     const baseSha = pr.base.sha;
@@ -34222,7 +34239,6 @@ async function run() {
     const repo = `${ctx.repo.owner}/${ctx.repo.repo}`;
     core.info(`Analyzing PR #${prNumber} — ${repo}`);
     core.info(`Base: ${baseSha.slice(0, 7)}  Head: ${headSha.slice(0, 7)}`);
-    // 1. Get changed files
     const changedFiles = (0, diff_parser_1.getChangedFiles)(baseSha, headSha);
     core.info(`Changed files: ${changedFiles.length}`);
     if (changedFiles.length === 0) {
@@ -34231,7 +34247,6 @@ async function run() {
         core.setOutput("total_delta_usd", "0");
         return;
     }
-    // 2. Load .costcast.yml if present; otherwise send all files
     const config = (0, service_mapper_1.loadConfig)(configPath);
     let filesPayload;
     if (config) {
@@ -34245,14 +34260,13 @@ async function run() {
         }));
     }
     else {
-        core.info(".costcast.yml not found — sending all changed files to API for service matching.");
+        core.info(".optimis.yml not found — sending all changed files to API for service matching.");
         filesPayload = changedFiles.map(f => ({
             path: f.path,
             change_type: (0, diff_parser_1.classifyFile)(f.path),
         }));
     }
-    // 3. Call CostCast API
-    core.info("Calling CostCast estimation API…");
+    core.info("Calling Optimis estimation API…");
     const result = await (0, api_client_1.postEstimate)(apiUrl, apiKey, {
         repo,
         pr_number: prNumber,
@@ -34262,18 +34276,16 @@ async function run() {
         threshold_pct: thresholdPct,
     });
     core.info(`Total delta: $${result.total_delta_usd.toFixed(2)}/mo — Gate: ${result.gate_status}`);
-    // 4. Post PR comment
     const token = process.env.GITHUB_TOKEN;
     if (token) {
         const octokit = github.getOctokit(token);
         const body = (0, comment_formatter_1.formatComment)(result);
-        // Find and update existing CostCast comment, or create new one
         const comments = await octokit.rest.issues.listComments({
             owner: ctx.repo.owner,
             repo: ctx.repo.repo,
             issue_number: prNumber,
         });
-        const existing = comments.data.find(c => c.body?.includes("CostCast — PR Cost Impact") && c.user?.type === "Bot");
+        const existing = comments.data.find(c => c.body?.includes("Optimis — PR Cost Impact") && c.user?.type === "Bot");
         if (existing) {
             await octokit.rest.issues.updateComment({
                 owner: ctx.repo.owner,
@@ -34296,17 +34308,268 @@ async function run() {
     else {
         core.warning("GITHUB_TOKEN not set — skipping PR comment.");
     }
-    // 5. Set outputs
     core.setOutput("total_delta_usd", result.total_delta_usd.toString());
     core.setOutput("gate_status", result.gate_status);
-    // 6. Fail the check if gate failed
     if (result.gate_status === "fail") {
-        core.setFailed(`CostCast gate failed: estimated +$${result.total_delta_usd.toFixed(0)}/mo exceeds threshold (${thresholdPct}%). Review cost impact before merging.`);
+        core.setFailed(`Optimis gate failed: estimated +$${result.total_delta_usd.toFixed(0)}/mo exceeds threshold (${thresholdPct}%). Review cost impact before merging.`);
+    }
+}
+async function run() {
+    // Default to preview for back-compat with existing workflows.
+    const mode = (core.getInput("mode") || "preview").toLowerCase();
+    if (mode === "record") {
+        await (0, record_mode_1.runRecordMode)();
+    }
+    else if (mode === "preview") {
+        await runPreviewMode();
+    }
+    else {
+        core.setFailed(`Unknown mode '${mode}'. Use 'preview' or 'record'.`);
     }
 }
 run().catch(err => {
     core.setFailed(`Unexpected error: ${err.message}`);
 });
+
+
+/***/ }),
+
+/***/ 8531:
+/***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
+
+"use strict";
+
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.OptimisConfigError = void 0;
+exports.loadOptimisConfig = loadOptimisConfig;
+exports.servicesTouchedByChanges = servicesTouchedByChanges;
+/**
+ * Loader + validator for the v1 .optimis.yml schema used by record mode.
+ *
+ * Matches api/app/schemas/optimis_config.py and .optimis.yml.example at repo root.
+ * Kept separate from the legacy service-mapper.ts so preview mode is untouched.
+ */
+const fs = __importStar(__nccwpck_require__(9896));
+const yaml = __importStar(__nccwpck_require__(4281));
+class OptimisConfigError extends Error {
+}
+exports.OptimisConfigError = OptimisConfigError;
+function loadOptimisConfig(configPath) {
+    if (!fs.existsSync(configPath))
+        return null;
+    const parsed = yaml.load(fs.readFileSync(configPath, "utf8"));
+    if (!parsed || typeof parsed !== "object") {
+        throw new OptimisConfigError(`${configPath} did not parse to an object`);
+    }
+    if (parsed.version !== 1) {
+        throw new OptimisConfigError(`${configPath}: unsupported version ${parsed.version} (expected 1)`);
+    }
+    if (!parsed.services || typeof parsed.services !== "object" || Array.isArray(parsed.services)) {
+        throw new OptimisConfigError(`${configPath}: 'services' must be an object map`);
+    }
+    for (const [sid, svc] of Object.entries(parsed.services)) {
+        if (!svc || typeof svc !== "object") {
+            throw new OptimisConfigError(`services.${sid} must be an object`);
+        }
+        const paths = svc.paths;
+        if (!Array.isArray(paths) || paths.length === 0) {
+            throw new OptimisConfigError(`services.${sid}.paths must be a non-empty array`);
+        }
+    }
+    return parsed;
+}
+/**
+ * Match changed files to services by glob-prefix (same logic the preview mode
+ * uses, just against the v1 object-shaped services map).
+ */
+function servicesTouchedByChanges(changedPaths, config) {
+    const hit = new Set();
+    for (const [sid, svc] of Object.entries(config.services)) {
+        for (const pattern of svc.paths) {
+            const prefix = pattern.replace(/\*\*/g, "").replace(/\*/g, "");
+            if (changedPaths.some(p => p.startsWith(prefix))) {
+                hit.add(sid);
+                break;
+            }
+        }
+    }
+    return Array.from(hit).sort();
+}
+
+
+/***/ }),
+
+/***/ 380:
+/***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
+
+"use strict";
+
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.runRecordMode = runRecordMode;
+/**
+ * `mode: record` entrypoint — runs on push-to-main / release / post-deploy.
+ *
+ * Responsibilities per docs/plans/attribution-engine.md §4.2:
+ *   1. Parse .optimis.yml (v1 schema).
+ *   2. Determine services touched from changed files (or override input).
+ *   3. Parse terraform plan JSON (optional) → iac_changes.
+ *   4. POST deploy manifest to /v1/ingest/deploy.
+ *
+ * Tag injection (§4.2 step 3) is documented for Terraform users via the
+ * `action/terraform-module/` drop-in; we do not mutate Terraform state here.
+ */
+const core = __importStar(__nccwpck_require__(7484));
+const github = __importStar(__nccwpck_require__(3228));
+const diff_parser_1 = __nccwpck_require__(6290);
+const optimis_config_1 = __nccwpck_require__(8531);
+const terraform_plan_1 = __nccwpck_require__(6299);
+const api_client_1 = __nccwpck_require__(7475);
+async function runRecordMode() {
+    const apiUrl = core.getInput("api_url", { required: true });
+    const apiKey = core.getInput("api_key", { required: true });
+    const configPath = core.getInput("optimis_config") || ".optimis.yml";
+    const tfPlanJson = core.getInput("terraform_plan_json");
+    const deployedResourcesJson = core.getInput("deployed_resources_json");
+    const injectTags = (core.getInput("inject_tags") || "true").toLowerCase() === "true";
+    const ctx = github.context;
+    const repo = `${ctx.repo.owner}/${ctx.repo.repo}`;
+    const commitSha = ctx.sha;
+    const branch = (ctx.ref || "").replace(/^refs\/heads\//, "") || "main";
+    const deployedAt = new Date().toISOString();
+    core.info(`Record mode — ${repo} @ ${commitSha.slice(0, 7)} on ${branch}`);
+    // 1. Commit metadata
+    const author = ctx.payload.head_commit?.author?.name
+        || ctx.payload.pusher?.name
+        || ctx.actor;
+    const authorEmail = ctx.payload.head_commit?.author?.email || null;
+    const message = ctx.payload.head_commit?.message || "";
+    // 2. Services touched
+    let services_touched = [];
+    const config = (0, optimis_config_1.loadOptimisConfig)(configPath);
+    if (config) {
+        // Best-effort: for push events we can diff HEAD~1..HEAD. This is cheap and
+        // good enough; if it fails we just record an empty touched list.
+        try {
+            const changedFiles = (0, diff_parser_1.getChangedFiles)(`${commitSha}~1`, commitSha);
+            services_touched = (0, optimis_config_1.servicesTouchedByChanges)(changedFiles.map(f => f.path), config);
+        }
+        catch (err) {
+            core.warning(`Could not diff commit range: ${err.message}`);
+        }
+    }
+    else {
+        core.warning(`${configPath} not found — services_touched will be empty.`);
+    }
+    // 3. IaC changes
+    let iacChanges = [];
+    if (tfPlanJson) {
+        try {
+            iacChanges = (0, terraform_plan_1.parseTerraformPlan)(tfPlanJson);
+            core.info(`Parsed ${iacChanges.length} IaC changes from terraform plan`);
+        }
+        catch (err) {
+            core.warning(`Terraform plan parse failed: ${err.message}`);
+        }
+    }
+    // 4. Deployed resources override
+    let deployedResources = [];
+    if (deployedResourcesJson) {
+        try {
+            deployedResources = JSON.parse(deployedResourcesJson);
+        }
+        catch (err) {
+            core.setFailed(`deployed_resources_json is not valid JSON: ${err.message}`);
+            return;
+        }
+    }
+    // 5. Build + POST manifest
+    const manifest = {
+        commit_sha: commitSha,
+        repo,
+        branch,
+        pr_number: null,
+        deployed_at: deployedAt,
+        author,
+        author_email: authorEmail,
+        message,
+        services_touched,
+        iac_changes: iacChanges,
+        deployed_resources: deployedResources,
+        tags_applied: injectTags,
+    };
+    core.info(`POST /v1/ingest/deploy — ${services_touched.length} services, ${iacChanges.length} IaC changes`);
+    const result = await (0, api_client_1.postDeploy)(apiUrl, apiKey, manifest);
+    core.setOutput("deploy_id", result.deploy_id);
+    core.setOutput("bucket_a_estimate_usd", result.bucket_a_estimate_usd.toString());
+    core.setOutput("tags_applied", result.tags_applied ? "true" : "false");
+    core.info(`Deploy ${result.deploy_id} recorded. Bucket-A estimate: $${result.bucket_a_estimate_usd.toFixed(2)}/mo`);
+}
 
 
 /***/ }),
@@ -34371,6 +34634,92 @@ function mapFilesToServices(filePaths, config) {
         }
     }
     return result;
+}
+
+
+/***/ }),
+
+/***/ 6299:
+/***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
+
+"use strict";
+
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.parseTerraformPlan = parseTerraformPlan;
+/**
+ * Minimal `terraform show -json` plan parser.
+ *
+ * Extracts resource create/modify/destroy actions into the IacChange[] shape
+ * expected by POST /v1/ingest/deploy (api/app/schemas/attribution.py).
+ *
+ * We deliberately do not estimate per-resource cost here — the API has the
+ * pricing data. Set `estimated_monthly_usd` to null; the backend can fill it
+ * when pricing lookup is wired up post-Sprint-1.
+ */
+const fs = __importStar(__nccwpck_require__(9896));
+function classifyActions(actions) {
+    if (actions.includes("create") && actions.includes("delete"))
+        return "modify"; // replace
+    if (actions.includes("create") && actions.length === 1)
+        return "create";
+    if (actions.includes("update") && actions.length === 1)
+        return "modify";
+    if (actions.includes("delete") && actions.length === 1)
+        return "destroy";
+    return null; // no-op, read-only, etc.
+}
+function parseTerraformPlan(planJsonPath) {
+    if (!fs.existsSync(planJsonPath)) {
+        throw new Error(`Terraform plan JSON not found at ${planJsonPath}`);
+    }
+    const raw = fs.readFileSync(planJsonPath, "utf8");
+    const plan = JSON.parse(raw);
+    const changes = [];
+    for (const rc of plan.resource_changes || []) {
+        const action = classifyActions(rc.change?.actions || []);
+        if (!action)
+            continue;
+        changes.push({
+            action,
+            resource_type: rc.type,
+            name: rc.name,
+            estimated_monthly_usd: null,
+        });
+    }
+    return changes;
 }
 
 
