@@ -1,6 +1,6 @@
 # M7 — End-to-End Attribution Testbed (via acme-demo)
 
-**Status:** ready to execute, mostly Carl's hands-on AWS work
+**Status:** in-flight. AWS console steps DONE (cost allocation tags activated 2026-04-25 19:00 UTC). Awaiting first successful tagged deploy + CUR delivery. Safe to hand off to a fresh AI session — no more human-in-loop AWS console work needed.
 **Owner:** Carl (AWS console + IAM) + executing Claude session (verification queries, attribution debug)
 **Prereq:** Honest-product-refactor shipped (April 2026). All Sprint 1 build done. Carl's personal AWS account `160631388992` connected with 581 Bucket-C-only rows. acme-demo CDK stack tagged + workflow updated to record deploys (committed in this session).
 **Outcome:** the bucketing engine in `api/app/services/attribution.py` produces real Bucket A attribution rows (HIGH confidence, `iac_create` method) tied to real commits in `optimis-labs/acme-demo`, derived from real AWS CUR data with real `optimis:commit_sha` tags. First time the moat runs end-to-end on real data.
@@ -39,11 +39,35 @@
 
 ---
 
-## 2. Workstreams
+## 2. Status snapshot (2026-04-25)
+
+**Completed:**
+- W1 (GitHub secrets): `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `OPTIMIS_API_KEY` all set on `optimis-labs/acme-demo`.
+- W2 (Optimis dashboard repo connection): `connected_repos` row id=74 exists for `optimis-labs/acme-demo` under org `4eb37292-a2d4-4b24-ad53-8e27adedd2e3`.
+- **Cost allocation tags activated** (Carl, 2026-04-25 19:00 UTC) for: `optimis:commit_sha`, `optimis:last_modified_by_commit`, `optimis:environment`, `optimis:service`. (Also `optimis:created_by_commit`, which the CDK doesn't currently emit but the activation is harmless.)
+- CDK cleanup: dropped redundant `optimis:env` (was duplicate of `optimis:environment`).
+
+**Stuck:**
+- A previous `cdk deploy` is/was in `CREATE_IN_PROGRESS` state on the AcmeStore stack as of 2026-04-25 21:18 UTC. Our follow-up deploy bounced because CFN refuses concurrent updates. Either it finished by the time you read this and a re-trigger will succeed, or it failed and the stack is in a `ROLLBACK_*` state needing manual delete.
+
+**Next step for any session picking this up:**
+Skip ahead to W3 step 1 below — but FIRST check stack status:
+```bash
+# from a shell with AWS deploy creds (NOT optimis-cur-reader, which lacks CFN perms)
+aws cloudformation describe-stacks --stack-name AcmeStore --region us-east-1 \
+  --query 'Stacks[0].StackStatus' --output text
+```
+- `CREATE_COMPLETE` / `UPDATE_COMPLETE` → re-trigger workflow: `gh workflow run "Deploy Acme Store to AWS" --repo optimis-labs/acme-demo --ref main`
+- `*_IN_PROGRESS` → wait, recheck in 10 min.
+- `ROLLBACK_*` / `*_FAILED` → may need `aws cloudformation delete-stack --stack-name AcmeStore` + re-trigger. **Ask Carl before deleting.**
+
+---
+
+## 3. Workstreams
 
 Strict serial. Use TaskCreate.
 
-### W1 — Set up GitHub secrets on acme-demo repo
+### W1 — Set up GitHub secrets on acme-demo repo (DONE)
 
 **Goal:** `optimis-labs/acme-demo` has the secrets needed to deploy and record.
 
@@ -57,7 +81,7 @@ Strict serial. Use TaskCreate.
 
 ---
 
-### W2 — Connect acme-demo in the Optimis dashboard
+### W2 — Connect acme-demo in the Optimis dashboard (DONE)
 
 **Goal:** `optimis-labs/acme-demo` exists as a row in `connected_repos` for Carl's org, so `/v1/ingest/deploy` can resolve org_id.
 
@@ -92,10 +116,7 @@ Strict serial. Use TaskCreate.
    ```
    Should include the stack-level tags (no service tag for RDS — it's shared infra).
 
-3. **Now go to the AWS Billing console and activate cost allocation tags:**
-   - Billing → Cost Allocation Tags → User-defined cost allocation tags
-   - Activate: `optimis:commit_sha`, `optimis:service`, `optimis:last_modified_by_commit`, `optimis:environment`, `optimis:env`
-   - These will only show up as activatable AFTER step 2's tags exist on resources. If they don't appear, refresh — there's a small AWS-side propagation lag.
+3. **Cost allocation tags: ALREADY ACTIVATED 2026-04-25 19:00 UTC.** Skip this step. The active tags include the two critical ones for attribution (`optimis:commit_sha`, `optimis:service`).
 
 4. **Wait for CUR.** AWS publishes new CUR Parquet multiple times daily; restatements happen for ~72h. Wait at least **6 hours**, ideally **24 hours**.
 
