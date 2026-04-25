@@ -21,8 +21,7 @@ export function RepoSwitcher() {
       setRepos(nextRepos);
       if (!selectedRepo && nextRepos.length > 0) {
         const next = new URLSearchParams(searchParams.toString());
-        const demoRepo = nextRepos.find((repo) => repo.is_demo);
-        next.set("repo", (demoRepo ?? nextRepos[0]).github_full_name);
+        next.set("repo", nextRepos[0].github_full_name);
         router.replace(`${pathname}?${next.toString()}`);
       }
     }).catch(() => {
@@ -53,7 +52,7 @@ export function RepoSwitcher() {
           ) : (
             repos.map((repo) => (
               <option key={repo.id} value={repo.github_full_name}>
-                {repo.is_demo ? `${repo.github_full_name} (Demo)` : repo.github_full_name}
+                {repo.github_full_name}
               </option>
             ))
           )}
