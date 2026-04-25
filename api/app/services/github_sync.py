@@ -9,7 +9,6 @@ import httpx
 
 from app.config import settings
 from app.schemas.github_sync import RepoSyncResult
-from app.services.demo_data import DEMO_REPO, ensure_repo_analysis
 
 
 def _github_headers(token: str | None = None) -> dict[str, str]:
@@ -138,17 +137,26 @@ def normalize_github_sync_payload(
     }
 
 
-def sync_connected_repo(db: Any, org_id: str, repo_full_name: str, default_branch: str, github_token: str | None = None) -> RepoSyncResult:
-    if repo_full_name == DEMO_REPO:
-        analysis_counts = ensure_repo_analysis(db, org_id, repo_full_name, default_branch)
-        return RepoSyncResult(
-            repo=repo_full_name,
-            commits=analysis_counts["commits"],
-            estimates=analysis_counts["estimates"],
-            services=analysis_counts["services"],
-            cost_records=analysis_counts["cost_records"],
-        )
+def _persist_github_data(
+    db: Any,
+    org_id: str,
+    repo_full_name: str,
+    default_branch: str,
+    commits: list[dict[str, Any]],
+    estimates: list[dict[str, Any]],
+) -> None:
+    if commits:
+        db.table("commits").upsert(commits).execute()
+    if estimates:
+        db.table("pr_estimates").delete().eq("org_id", org_id).eq("repo", repo_full_name).execute()
+        db.table("pr_estimates").insert(estimates).execute()
+    db.table("connected_repos").upsert(
+        {"org_id": org_id, "github_full_name": repo_full_name, "github_default_branch": default_branch},
+        on_conflict="org_id,github_full_name",
+    ).execute()
 
+
+def sync_connected_repo(db: Any, org_id: str, repo_full_name: str, default_branch: str, github_token: str | None = None) -> RepoSyncResult:
     try:
         commits = fetch_repo_commits(repo_full_name, default_branch, token=github_token)
     except httpx.HTTPStatusError as exc:
@@ -160,18 +168,11 @@ def sync_connected_repo(db: Any, org_id: str, repo_full_name: str, default_branc
             raise
     pulls = fetch_repo_pulls(repo_full_name, token=github_token)
     payload = normalize_github_sync_payload(org_id, repo_full_name, default_branch, commits, pulls)
-    analysis_counts = ensure_repo_analysis(
-        db,
-        org_id,
-        repo_full_name,
-        default_branch,
-        payload["commits"],
-        payload["estimates"],
-    )
+    _persist_github_data(db, org_id, repo_full_name, default_branch, payload["commits"], payload["estimates"])
     return RepoSyncResult(
         repo=repo_full_name,
         commits=len(payload["commits"]),
         estimates=len(payload["estimates"]),
-        services=analysis_counts["services"],
-        cost_records=analysis_counts["cost_records"],
+        services=0,
+        cost_records=0,
     )

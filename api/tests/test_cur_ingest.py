@@ -151,7 +151,7 @@ def patched(monkeypatch, parquet_fixture: Path):
 
 ACCOUNT = {
     "id": "aws-acme-prod",
-    "org_id": "org_acme_demo",
+    "org_id": "org-test",
     "aws_account_id": "160631388992",
     "cur_bucket": "acme-store-cur",
     "cur_prefix": "cur2/acme-cur-v2/data/",

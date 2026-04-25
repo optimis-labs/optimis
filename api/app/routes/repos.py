@@ -9,7 +9,7 @@ from app.auth import get_current_org, get_github_token
 from app.database import get_db
 from app.schemas.github_sync import RepoSyncResult
 from app.schemas.repo import ConnectRepoRequest, ConnectedRepoOut
-from app.services.github_sync import sync_connected_repo
+from app.services.github_sync import sync_connected_repo, _github_get
 
 router = APIRouter(tags=["repos"])
 
@@ -23,23 +23,10 @@ def _raise_github_sync_failure(repo_full_name: str, exc: Exception) -> None:
     raise HTTPException(502, f"GitHub sync failed for '{repo_full_name}': {detail}") from exc
 
 
-def build_virtual_demo_repo(org_id: str) -> ConnectedRepoOut:
-    return ConnectedRepoOut(
-        id=0,
-        org_id=org_id,
-        github_full_name="acme/backend",
-        github_default_branch="main",
-        connected_at=datetime.now(timezone.utc).isoformat(),
-        is_demo=True,
-    )
-
-
 @router.get("/repos", response_model=list[ConnectedRepoOut])
 def list_repos(org_id: str = Depends(get_current_org), db: Client = Depends(get_db)):
     res = db.table("connected_repos").select("*").eq("org_id", org_id).order("connected_at", desc=True).execute()
-    rows = [build_virtual_demo_repo(org_id).model_dump()]
-    rows.extend(res.data)
-    return rows
+    return res.data
 
 
 @router.post("/repos", response_model=ConnectedRepoOut, status_code=201)
@@ -60,9 +47,11 @@ def connect_repo(body: ConnectRepoRequest, org_id: str = Depends(get_current_org
         "github_full_name": body.github_full_name,
         "github_default_branch": body.default_branch,
     }).execute()
+    inserted_id = res.data[0]["id"]
     try:
         sync_connected_repo(db, org_id, body.github_full_name, body.default_branch, github_token=github_token)
     except (httpx.HTTPError, subprocess.CalledProcessError) as exc:
+        db.table("connected_repos").delete().eq("id", inserted_id).execute()
         _raise_github_sync_failure(body.github_full_name, exc)
     connected = (
         db.table("connected_repos")
@@ -77,9 +66,6 @@ def connect_repo(body: ConnectRepoRequest, org_id: str = Depends(get_current_org
 
 @router.post("/repos/{repo_id}/sync", response_model=RepoSyncResult)
 def sync_repo(repo_id: int, org_id: str = Depends(get_current_org), db: Client = Depends(get_db), github_token: str | None = Depends(get_github_token)):
-    if repo_id == 0:
-        result = sync_connected_repo(db, org_id, "acme/backend", "main")
-        return result
     repo = (
         db.table("connected_repos")
         .select("*")
@@ -102,13 +88,75 @@ def sync_repo(repo_id: int, org_id: str = Depends(get_current_org), db: Client =
     except (httpx.HTTPError, subprocess.CalledProcessError) as exc:
         _raise_github_sync_failure(repo_data["github_full_name"], exc)
     except Exception as exc:
-        # Surface the real error to the client rather than collapsing to a
-        # generic 500 — makes it possible to debug from the browser console.
         import traceback
         raise HTTPException(
             500,
             f"sync_connected_repo crashed: {type(exc).__name__}: {exc}\n{traceback.format_exc()}",
         ) from exc
+
+
+@router.get("/repos/available")
+def list_available_repos(
+    org_id: str = Depends(get_current_org),
+    db: Client = Depends(get_db),
+    github_token: str | None = Depends(get_github_token),
+):
+    """GitHub repos the authed user can access, minus already-connected.
+
+    Note: requires GitHub OAuth scope `public_repo` (Supabase default).
+    To list private repos, add `repo` scope in Supabase Auth → GitHub provider.
+    """
+    if not github_token:
+        raise HTTPException(401, "GitHub OAuth token missing — re-authenticate.")
+
+    out: list[dict] = []
+    for page in range(1, 4):
+        page_rows = _github_get(
+            "user/repos",
+            {"sort": "updated", "per_page": 100, "page": page,
+             "affiliation": "owner,collaborator,organization_member"},
+            token=github_token,
+        )
+        if not page_rows:
+            break
+        out.extend(page_rows)
+        if len(page_rows) < 100:
+            break
+
+    connected = (
+        db.table("connected_repos")
+        .select("github_full_name")
+        .eq("org_id", org_id)
+        .execute()
+        .data or []
+    )
+    connected_set = {r["github_full_name"] for r in connected}
+
+    return [
+        {
+            "full_name": r["full_name"],
+            "default_branch": r.get("default_branch") or "main",
+            "private": r.get("private", False),
+            "description": r.get("description"),
+            "owner_login": r.get("owner", {}).get("login"),
+            "owner_avatar_url": r.get("owner", {}).get("avatar_url"),
+            "stargazers_count": r.get("stargazers_count", 0),
+            "updated_at": r.get("updated_at"),
+        }
+        for r in out if r["full_name"] not in connected_set
+    ]
+
+
+@router.get("/aws/status")
+def aws_status(org_id: str = Depends(get_current_org), db: Client = Depends(get_db)):
+    res = (
+        db.table("connected_aws_accounts")
+        .select("id", count="exact")
+        .eq("org_id", org_id)
+        .eq("status", "active")
+        .execute()
+    )
+    return {"connected": (res.count or 0) > 0}
 
 
 @router.delete("/repos/{repo_id}", status_code=204)

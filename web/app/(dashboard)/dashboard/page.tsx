@@ -19,6 +19,7 @@ import {
   XCircle,
   Zap,
   ArrowRight,
+  RefreshCw,
 } from "lucide-react";
 
 function TrendBadge({ pct }: { pct: number }) {
@@ -76,51 +77,79 @@ function ServiceRow({ s, idx, selectedRepo }: { s: ServiceCostSummary; idx: numb
   );
 }
 
+type EmptyScenario = "no-repos" | "no-aws" | "no-data" | "error";
+
 function EmptyState({
-  selectedRepo,
+  scenario,
   error,
+  onRetry,
 }: {
-  selectedRepo: string | null;
-  error: string | null;
+  scenario: EmptyScenario;
+  error?: string | null;
+  onRetry?: () => void;
 }) {
+  if (scenario === "error") {
+    return (
+      <div className="bg-destructive/5 border border-destructive/20 rounded-[var(--radius)] p-6 animate-fade-in-up stagger-5">
+        <div className="flex items-start gap-3">
+          <XCircle className="h-5 w-5 text-red-400 shrink-0 mt-0.5" />
+          <div className="flex-1">
+            <p className="text-sm font-semibold text-foreground mb-1">Failed to load cost data</p>
+            <p className="text-xs text-red-400 font-mono break-all">{error}</p>
+          </div>
+          {onRetry && (
+            <button
+              onClick={onRetry}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-secondary border border-border text-xs font-mono text-muted-foreground hover:text-foreground rounded-[var(--radius-sm)] transition-colors"
+            >
+              <RefreshCw className="h-3 w-3" /> Try again
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  const copy = {
+    "no-repos": {
+      icon: <GitBranch className="h-4 w-4 text-primary" />,
+      title: "No repos connected",
+      body: "Connect a GitHub repository to get started.",
+      cta: { label: "Connect a repo", href: "/repos" },
+    },
+    "no-aws": {
+      icon: <DatabaseZap className="h-4 w-4 text-primary" />,
+      title: "AWS account not connected",
+      body: "Connect your AWS account to see real cost data. (Coming soon — requires the CloudFormation onboarding flow scheduled for Sprint 2.)",
+      cta: null,
+    },
+    "no-data": {
+      icon: <DatabaseZap className="h-4 w-4 text-primary" />,
+      title: "No spend recorded yet",
+      body: "No spend recorded yet for this period. Real data appears here within 24 hours of your first AWS Cost Allocation Tag activation.",
+      cta: null,
+    },
+  }[scenario];
+
   return (
     <div className="bg-card rounded-[var(--radius)] border border-border p-10 animate-fade-in-up stagger-5 relative overflow-hidden">
       <div className="absolute top-0 left-0 w-full h-px bg-gradient-to-r from-primary/50 via-accent-secondary/15 to-transparent" />
       <div className="max-w-xl">
         <div className="flex items-center gap-2 mb-3">
           <div className="h-9 w-9 bg-primary/10 border border-primary/20 rounded-[var(--radius-sm)] flex items-center justify-center">
-            <DatabaseZap className="h-4 w-4 text-primary" />
+            {copy.icon}
           </div>
-          <div>
-            <p className="text-sm font-semibold text-foreground">
-              {selectedRepo ? "Repo Analysis Not Ready" : "Connect Your First Repo"}
-            </p>
-            <p className="text-[11px] text-muted-foreground font-mono">
-              {selectedRepo ? "Use repo sync to attach analysis to the selected project" : "Connect a GitHub repo to bootstrap this workspace"}
-            </p>
-          </div>
+          <p className="text-sm font-semibold text-foreground">{copy.title}</p>
         </div>
-        <p className="text-sm text-muted-foreground leading-6 mb-5">
-          {selectedRepo
-            ? `The selected repo does not have dashboard analysis yet. Sync ${selectedRepo} from the Repos page to attach heuristic cost attribution and service views to its real GitHub history.`
-            : "This workspace does not have any connected repos yet. Connect a GitHub repo to load real commit and PR history, then attach repo-scoped demo cost analysis to that project."}
-        </p>
-        <div className="flex items-center gap-3 mb-5 text-[11px] text-muted-foreground font-mono">
-          <span className="inline-flex items-center gap-1.5"><Server className="h-3.5 w-3.5 text-primary" /> 4 services</span>
-          <span className="inline-flex items-center gap-1.5"><GitBranch className="h-3.5 w-3.5 text-primary" /> real repo history</span>
-          <span className="inline-flex items-center gap-1.5"><DollarSign className="h-3.5 w-3.5 text-primary" /> repo-scoped demo costs</span>
-        </div>
-        <Link
-          href={selectedRepo ? `/repos?repo=${encodeURIComponent(selectedRepo)}` : "/repos"}
-          className="inline-flex items-center gap-2 px-5 py-2.5 bg-primary text-primary-foreground rounded-[var(--radius-sm)] text-sm font-medium hover:shadow-[0_0_20px_rgba(34,197,94,0.3)] transition-all"
-        >
-          <DatabaseZap className="h-4 w-4" />
-          {selectedRepo ? "Open Repos" : "Connect Repo"}
-        </Link>
-        {error && (
-          <div className="mt-4 bg-destructive/5 border border-destructive/20 rounded-[var(--radius)] p-4 text-sm text-red-400 font-mono">
-            ✗ {error}
-          </div>
+        <p className="text-sm text-muted-foreground leading-6 mb-5">{copy.body}</p>
+        {copy.cta && (
+          <Link
+            href={copy.cta.href}
+            className="inline-flex items-center gap-2 px-5 py-2.5 bg-primary text-primary-foreground rounded-[var(--radius-sm)] text-sm font-medium hover:shadow-[0_0_20px_rgba(34,197,94,0.3)] transition-all"
+          >
+            <DatabaseZap className="h-4 w-4" />
+            {copy.cta.label}
+          </Link>
         )}
       </div>
     </div>
@@ -141,16 +170,9 @@ function CostOverviewPageContent() {
   const selectedRepo = searchParams.get("repo");
   const [summaries, setSummaries] = useState<ServiceCostSummary[]>([]);
   const [loading, setLoading] = useState(true);
-  const [bootstrappingRepo, setBootstrappingRepo] = useState<string | null>(null);
+  const [emptyScenario, setEmptyScenario] = useState<EmptyScenario | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [latestFailed, setLatestFailed] = useState<PREstimate | null>(null);
-
-  async function syncSelectedRepo(repo: string) {
-    const repos = await api.repos.list();
-    const selected = repos.find((entry: ConnectedRepo) => entry.github_full_name === repo);
-    if (!selected) return;
-    await api.repos.sync(selected.id);
-  }
 
   async function load() {
     if (!accessToken) {
@@ -164,31 +186,42 @@ function CostOverviewPageContent() {
       return;
     }
 
-    setLoading(true);
+    setSummaries([]);
     setError(null);
+    setEmptyScenario(null);
+    setLoading(true);
+
     try {
-      const nextSummaries = await api.costs.overview(selectedRepo, "30d");
-      if (nextSummaries.length === 0 && bootstrappingRepo !== selectedRepo) {
-        setBootstrappingRepo(selectedRepo);
-        await syncSelectedRepo(selectedRepo);
-        const hydratedSummaries = await api.costs.overview(selectedRepo, "30d");
-        hydratedSummaries.sort((a, b) => b.total_usd - a.total_usd);
-        setSummaries(hydratedSummaries);
-        return;
+      const [nextSummaries, reposResult, awsResult] = await Promise.all([
+        api.costs.overview(selectedRepo, "30d"),
+        api.repos.list(),
+        api.aws.status(),
+      ]);
+
+      if (nextSummaries.length > 0) {
+        nextSummaries.sort((a, b) => b.total_usd - a.total_usd);
+        setSummaries(nextSummaries);
+        setEmptyScenario(null);
+      } else if (reposResult.length === 0) {
+        setEmptyScenario("no-repos");
+      } else if (!awsResult.connected) {
+        setEmptyScenario("no-aws");
+      } else {
+        setEmptyScenario("no-data");
       }
-      nextSummaries.sort((a, b) => b.total_usd - a.total_usd);
-      setSummaries(nextSummaries);
     } catch (e) {
       setError((e as Error).message);
+      setEmptyScenario("error");
     } finally {
-      setBootstrappingRepo((current) => (current === selectedRepo ? null : current));
       setLoading(false);
     }
   }
 
   useEffect(() => {
     if (authLoading) return;
-    setBootstrappingRepo(null);
+    setSummaries([]);
+    setError(null);
+    setEmptyScenario(null);
     void load();
   }, [authLoading, accessToken, selectedRepo]);
 
@@ -270,10 +303,14 @@ function CostOverviewPageContent() {
 
       {!selectedRepo && !authLoading ? (
         <div className="text-muted-foreground text-sm font-mono">Select a repo to view dashboard analysis.</div>
-      ) : authLoading || loading || bootstrappingRepo === selectedRepo ? (
+      ) : authLoading || loading ? (
         <div className="text-muted-foreground text-sm font-mono animate-pulse">Loading analysis...</div>
       ) : summaries.length === 0 ? (
-        <EmptyState selectedRepo={selectedRepo} error={error} />
+        <EmptyState
+          scenario={emptyScenario ?? "no-data"}
+          error={error}
+          onRetry={emptyScenario === "error" ? () => void load() : undefined}
+        />
       ) : (
         <>
           <div className="grid grid-cols-3 gap-4 mb-8">
@@ -313,12 +350,6 @@ function CostOverviewPageContent() {
               <p className="text-[11px] text-muted-foreground mt-1 font-mono">&gt;10% increase</p>
             </div>
           </div>
-
-          {error && (
-            <div className="bg-destructive/5 border border-destructive/20 rounded-[var(--radius)] p-4 text-sm text-red-400 font-mono mb-6 animate-fade-in">
-              ✗ Failed to load cost data: {error}
-            </div>
-          )}
 
           <div className="bg-card rounded-[var(--radius)] border border-border overflow-hidden animate-fade-in-up stagger-5 relative">
             <div className="h-px bg-gradient-to-r from-primary/50 via-accent-secondary/15 to-transparent" />

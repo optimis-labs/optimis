@@ -7,8 +7,7 @@
 
 Scope: auth'd user's org, strictly. Users see ONLY their own org's data.
 New sign-ups get a clean, empty dashboard until their AWS account is
-connected. The Acme demo (org_acme_demo) is visible only to members of
-that org.
+connected.
 """
 from __future__ import annotations
 

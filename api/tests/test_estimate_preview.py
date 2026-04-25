@@ -101,7 +101,7 @@ def client(seeded_db: StubDb) -> TestClient:
 
 def _payload() -> dict[str, Any]:
     return {
-        "repo": "acme/backend",
+        "repo": "example/test-repo",
         "changed_files": [
             {"path": "lambdas/auth/handler.py", "change_type": "application"}
         ],
@@ -168,7 +168,7 @@ def test_preview_handles_no_matching_service(client: TestClient) -> None:
         "/v1/estimate/preview",
         headers={"Authorization": "Bearer dev-secret-key"},
         json={
-            "repo": "acme/backend",
+            "repo": "example/test-repo",
             "changed_files": [{"path": "docs/README.md", "change_type": "config"}],
             "threshold_pct": 10.0,
         },

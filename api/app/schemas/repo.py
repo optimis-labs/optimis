@@ -12,4 +12,3 @@ class ConnectedRepoOut(BaseModel):
     github_full_name: str
     github_default_branch: str | None
     connected_at: str
-    is_demo: bool = False

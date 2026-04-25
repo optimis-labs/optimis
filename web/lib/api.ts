@@ -146,7 +146,17 @@ export interface ConnectedRepo {
   github_full_name: string;
   github_default_branch: string | null;
   connected_at: string;
-  is_demo?: boolean;
+}
+
+export interface AvailableRepo {
+  full_name: string;
+  default_branch: string;
+  private: boolean;
+  description: string | null;
+  owner_login: string | null;
+  owner_avatar_url: string | null;
+  stargazers_count: number;
+  updated_at: string | null;
 }
 
 export interface UserInfo {
@@ -156,19 +166,6 @@ export interface UserInfo {
   org_name: string;
 }
 
-export interface DemoStatus {
-  loaded: boolean;
-  services: number;
-  repos: number;
-}
-
-export interface DemoLoadResult {
-  services: number;
-  cost_records: number;
-  commits: number;
-  estimates: number;
-  repos: number;
-}
 
 export interface RepoSyncResult {
   repo: string;
@@ -235,10 +232,6 @@ export const api = {
   auth: {
     me: () => req<UserInfo>("/me"),
   },
-  demo: {
-    status: () => req<DemoStatus>("/demo/status"),
-    load: () => req<DemoLoadResult>("/demo/load", { method: "POST" }),
-  },
   services: {
     list: () => req<Service[]>("/services"),
     get: (id: string) => req<Service>(`/services/${id}`),
@@ -290,5 +283,10 @@ export const api = {
       req<RepoSyncResult>(`/repos/${id}/sync`, { method: "POST" }),
     disconnect: (id: number) =>
       req<void>(`/repos/${id}`, { method: "DELETE" }),
+    listAvailable: () =>
+      req<AvailableRepo[]>("/repos/available"),
+  },
+  aws: {
+    status: () => req<{ connected: boolean }>("/aws/status"),
   },
 };

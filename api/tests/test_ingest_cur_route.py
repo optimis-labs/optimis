@@ -52,7 +52,7 @@ class StubDb:
 
 ACME = {
     "id": "aws-acme-prod",
-    "org_id": "org_acme_demo",
+    "org_id": "org-test",
     "aws_account_id": "160631388992",
     "cur_bucket": "acme-store-cur",
     "cur_prefix": "cur2/acme-cur-v2/data/",
@@ -134,7 +134,7 @@ def test_iterates_only_active_accounts(client: TestClient):
     assert len(client._calls["attribute"]) == 1
     attr = client._calls["attribute"][0]
     assert attr["account_id"] == "160631388992"
-    assert attr["org_id"] == "org_acme_demo"
+    assert attr["org_id"] == "org-test"
     assert attr["window_start"] == datetime(2026, 4, 20, 0, 0, tzinfo=timezone.utc)
     assert attr["window_end"] == datetime(2026, 4, 21, 0, 0, tzinfo=timezone.utc)
 

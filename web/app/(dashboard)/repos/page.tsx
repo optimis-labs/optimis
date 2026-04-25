@@ -1,10 +1,10 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { api, type ConnectedRepo } from "@/lib/api";
+import { api, type AvailableRepo, type ConnectedRepo } from "@/lib/api";
 import { useAuth } from "@/components/auth-provider";
-import { Plus, Trash2, GitBranch, RefreshCw, Check, Sparkles, X } from "lucide-react";
+import { Plus, Trash2, GitBranch, RefreshCw, Check, X, Lock, Search, ExternalLink } from "lucide-react";
 
 export default function ReposPage() {
   return (
@@ -22,12 +22,17 @@ function ReposPageContent() {
   const [repos, setRepos] = useState<ConnectedRepo[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [showForm, setShowForm] = useState(false);
-  const [repoName, setRepoName] = useState("");
-  const [branch, setBranch] = useState("main");
+  const [showPicker, setShowPicker] = useState(false);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<number | null>(null);
   const [syncing, setSyncing] = useState<number | null>(null);
+
+  // Available-repo picker state
+  const [available, setAvailable] = useState<AvailableRepo[]>([]);
+  const [availableLoading, setAvailableLoading] = useState(false);
+  const [availableError, setAvailableError] = useState<string | null>(null);
+  const [filter, setFilter] = useState("");
+  const filterRef = useRef<HTMLInputElement>(null);
 
   function findExistingRepo(repoFullName: string, nextRepos: ConnectedRepo[] = repos) {
     const normalized = repoFullName.trim().toLowerCase();
@@ -62,14 +67,25 @@ function ReposPageContent() {
     void load();
   }, [authLoading, accessToken]);
 
-  async function handleConnect(e: React.FormEvent) {
-    e.preventDefault();
-    const normalizedRepo = repoName.trim();
-    const existingRepo = findExistingRepo(normalizedRepo);
+  async function openPicker() {
+    setShowPicker(true);
+    setFilter("");
+    setAvailableError(null);
+    setAvailableLoading(true);
+    setTimeout(() => filterRef.current?.focus(), 50);
+    try {
+      setAvailable(await api.repos.listAvailable());
+    } catch (e) {
+      setAvailableError((e as Error).message);
+    } finally {
+      setAvailableLoading(false);
+    }
+  }
+
+  async function handleConnect(repo: AvailableRepo) {
+    const existingRepo = findExistingRepo(repo.full_name);
     if (existingRepo) {
-      setShowForm(false);
-      setRepoName("");
-      setBranch(existingRepo.github_default_branch ?? "main");
+      setShowPicker(false);
       routeToRepoDashboard(existingRepo.github_full_name);
       return;
     }
@@ -77,27 +93,32 @@ function ReposPageContent() {
     setSaving(true);
     setError(null);
     try {
-      await api.repos.connect(normalizedRepo, branch.trim());
-      setRepoName("");
-      setBranch("main");
-      setShowForm(false);
+      await api.repos.connect(repo.full_name, repo.default_branch);
+      setShowPicker(false);
       await load();
-      routeToRepoDashboard(normalizedRepo);
+      routeToRepoDashboard(repo.full_name);
     } catch (e) {
       const message = (e as Error).message;
-      if (message.includes("409") && message.includes("already connected")) {
+      if (message.includes("409")) {
         const nextRepos = await api.repos.list().catch(() => repos);
-        const duplicateRepo = findExistingRepo(normalizedRepo, nextRepos);
+        const duplicateRepo = findExistingRepo(repo.full_name, nextRepos);
         if (duplicateRepo) {
           setRepos(nextRepos);
-          setShowForm(false);
-          setRepoName("");
-          setBranch(duplicateRepo.github_default_branch ?? "main");
+          setShowPicker(false);
           routeToRepoDashboard(duplicateRepo.github_full_name);
           return;
         }
+        setError("This repo is already connected.");
+      } else if (message.includes("404")) {
+        setError("GitHub couldn't find that repo. Check spelling or access.");
+      } else if (message.includes("403")) {
+        setError("GitHub denied access. Re-link your account on the auth provider.");
+      } else if (message.includes("502")) {
+        setError("GitHub sync failed. The repo has been removed — please try again.");
+      } else {
+        setError(message);
       }
-      setError(message);
+      setShowPicker(false);
     } finally {
       setSaving(false);
     }
@@ -139,6 +160,11 @@ function ReposPageContent() {
     }
   }
 
+  const filteredAvailable = available.filter((r) =>
+    r.full_name.toLowerCase().includes(filter.toLowerCase()) ||
+    (r.description ?? "").toLowerCase().includes(filter.toLowerCase())
+  );
+
   return (
     <div className="p-8 max-w-[1400px]">
       <div className="mb-8 flex items-start justify-between animate-fade-in-up stagger-1">
@@ -157,64 +183,98 @@ function ReposPageContent() {
           </p>
         </div>
         <button
-          onClick={() => setShowForm((v) => !v)}
-          className="flex items-center gap-2 px-5 py-2.5 bg-primary text-primary-foreground rounded-[var(--radius-sm)] text-sm font-medium hover:shadow-[0_0_20px_rgba(34,197,94,0.3)] transition-all"
+          onClick={openPicker}
+          disabled={saving}
+          className="flex items-center gap-2 px-5 py-2.5 bg-primary text-primary-foreground rounded-[var(--radius-sm)] text-sm font-medium hover:shadow-[0_0_20px_rgba(34,197,94,0.3)] disabled:opacity-50 transition-all"
         >
           <Plus className="h-4 w-4" /> Connect Repo
         </button>
       </div>
 
-      {showForm && (
-        <form
-          onSubmit={handleConnect}
-          className="bg-card rounded-[var(--radius)] border border-primary/20 p-6 mb-6 space-y-4 animate-fade-in-up relative overflow-hidden"
-        >
-          <div className="absolute top-0 left-0 w-full h-px bg-gradient-to-r from-primary via-accent-secondary/30 to-transparent" />
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-foreground">
-              Connect a GitHub Repository
-            </h3>
-            <button
-              type="button"
-              onClick={() => setShowForm(false)}
-              className="text-muted-foreground hover:text-foreground"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-[10px] font-mono font-medium text-muted-foreground uppercase tracking-widest mb-1.5">
-                Repository (owner/name)
-              </label>
+      {/* GitHub repo picker modal */}
+      {showPicker && (
+        <div className="fixed inset-0 z-50 flex items-start justify-center pt-24 bg-background/60 backdrop-blur-sm">
+          <div className="w-full max-w-lg bg-card border border-border rounded-[var(--radius)] shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-muted/50">
+              <span className="text-sm font-semibold text-foreground">Connect a GitHub repo</span>
+              <button onClick={() => setShowPicker(false)} className="text-muted-foreground hover:text-foreground">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="px-4 py-2 border-b border-border flex items-center gap-2">
+              <Search className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
               <input
-                value={repoName}
-                onChange={(e) => setRepoName(e.target.value)}
-                required
-                placeholder="acme/backend"
-                className="w-full px-3 py-2.5 rounded-[var(--radius-sm)] border border-input bg-muted text-foreground text-sm font-mono focus:outline-none focus:ring-1 focus:ring-primary/50 placeholder:text-muted-foreground/50"
+                ref={filterRef}
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+                placeholder="Filter repositories..."
+                className="flex-1 bg-transparent text-sm font-mono text-foreground placeholder:text-muted-foreground/50 focus:outline-none py-1"
               />
             </div>
-            <div>
-              <label className="block text-[10px] font-mono font-medium text-muted-foreground uppercase tracking-widest mb-1.5">
-                Default Branch
-              </label>
-              <input
-                value={branch}
-                onChange={(e) => setBranch(e.target.value)}
-                placeholder="main"
-                className="w-full px-3 py-2.5 rounded-[var(--radius-sm)] border border-input bg-muted text-foreground text-sm font-mono focus:outline-none focus:ring-1 focus:ring-primary/50 placeholder:text-muted-foreground/50"
-              />
+            <div className="max-h-80 overflow-y-auto">
+              {availableLoading ? (
+                <div className="px-4 py-6 text-sm text-muted-foreground font-mono animate-pulse text-center">
+                  Loading repos from GitHub...
+                </div>
+              ) : availableError ? (
+                <div className="px-4 py-6 text-sm text-red-400 font-mono text-center">
+                  {availableError}
+                </div>
+              ) : filteredAvailable.length === 0 ? (
+                <div className="px-4 py-8 text-center">
+                  <p className="text-sm text-muted-foreground font-mono">
+                    {available.length === 0
+                      ? "Your GitHub account has no repos visible to Optimis."
+                      : "No repos match your filter."}
+                  </p>
+                  {available.length === 0 && (
+                    <a
+                      href="https://github.com/settings/installations"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 mt-3 text-xs text-primary hover:underline font-mono"
+                    >
+                      Grant access on GitHub <ExternalLink className="h-3 w-3" />
+                    </a>
+                  )}
+                </div>
+              ) : (
+                filteredAvailable.map((r) => (
+                  <button
+                    key={r.full_name}
+                    onClick={() => void handleConnect(r)}
+                    disabled={saving}
+                    className="w-full flex items-center gap-3 px-4 py-3 hover:bg-muted/50 transition-colors text-left border-b border-border/50 last:border-b-0 disabled:opacity-50"
+                  >
+                    {r.owner_avatar_url && (
+                      <img
+                        src={r.owner_avatar_url}
+                        alt={r.owner_login ?? ""}
+                        className="h-6 w-6 rounded-full shrink-0"
+                      />
+                    )}
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-mono font-medium text-foreground truncate">
+                          {r.full_name}
+                        </span>
+                        {r.private && (
+                          <Lock className="h-3 w-3 text-muted-foreground shrink-0" />
+                        )}
+                      </div>
+                      {r.description && (
+                        <p className="text-xs text-muted-foreground truncate mt-0.5">{r.description}</p>
+                      )}
+                    </div>
+                    <span className="text-[10px] text-muted-foreground font-mono shrink-0">
+                      {r.default_branch}
+                    </span>
+                  </button>
+                ))
+              )}
             </div>
           </div>
-          <button
-            type="submit"
-            disabled={saving}
-            className="flex items-center gap-2 px-5 py-2.5 bg-primary text-primary-foreground rounded-[var(--radius-sm)] text-sm font-medium hover:shadow-[0_0_20px_rgba(34,197,94,0.3)] disabled:opacity-50 transition-all"
-          >
-            {saving ? "Connecting..." : "Connect"}
-          </button>
-        </form>
+        </div>
       )}
 
       {error && (
@@ -274,12 +334,6 @@ function ReposPageContent() {
                     <p className={`text-sm font-medium font-mono ${selectedRepo === r.github_full_name ? "text-primary" : "text-foreground"}`}>
                       {r.github_full_name}
                     </p>
-                    {r.is_demo && (
-                      <p className="text-[11px] text-muted-foreground font-mono mt-0.5 inline-flex items-center gap-1.5">
-                        <Sparkles className="h-3 w-3 text-primary" />
-                        Built-in demo repo
-                      </p>
-                    )}
                   </td>
                   <td className="px-6 py-4">
                     <span className="px-2 py-0.5 bg-secondary text-muted-foreground rounded-[var(--radius-sm)] text-[11px] font-mono border border-border">
@@ -315,7 +369,7 @@ function ReposPageContent() {
                       </button>
                       <button
                         onClick={() => handleDisconnect(r.id)}
-                        disabled={deleting === r.id || r.is_demo}
+                        disabled={deleting === r.id}
                         className="text-muted-foreground hover:text-red-400 transition-colors disabled:opacity-50 p-1"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
