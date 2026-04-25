@@ -1,377 +1,107 @@
-# M7 — End-to-End Attribution Testbed
+# M7 — End-to-End Attribution Testbed (via acme-demo)
 
-**Status:** ready to execute, self-contained
-**Owner:** Carl (AWS hands-on) + executing Claude session (code/plan)
-**Prereq:** Honest-product-refactor shipped (April 2026). All Sprint 1 build done. Carl's personal AWS account `160631388992` connected with 581 Bucket-C-only rows.
-**Outcome:** the bucketing engine in `api/app/services/attribution.py` produces a real Bucket A attribution row (HIGH confidence, `iac_create` method) tied to a real commit, derived from real AWS CUR data with a real `optimis:commit_sha` tag — observable in the deployed dashboard. This is the first time the moat runs end-to-end.
+**Status:** ready to execute, mostly Carl's hands-on AWS work
+**Owner:** Carl (AWS console + IAM) + executing Claude session (verification queries, attribution debug)
+**Prereq:** Honest-product-refactor shipped (April 2026). All Sprint 1 build done. Carl's personal AWS account `160631388992` connected with 581 Bucket-C-only rows. acme-demo CDK stack tagged + workflow updated to record deploys (committed in this session).
+**Outcome:** the bucketing engine in `api/app/services/attribution.py` produces real Bucket A attribution rows (HIGH confidence, `iac_create` method) tied to real commits in `optimis-labs/acme-demo`, derived from real AWS CUR data with real `optimis:commit_sha` tags. First time the moat runs end-to-end on real data.
 
-> **Why M7 before Sprint 2:** Sprint 2 ships a customer onboarding flow. If we onboard a customer now, every row they see lands in Bucket C ("organic") because no one has wired the Terraform module + Action into their IaC yet. M7 proves the wiring works. Until M7 passes, the product has no moat to demo. Once M7 passes, Sprint 2 onboards customers to a product that demonstrably attributes their spend to commits.
+> **Why M7 before Sprint 2:** Sprint 2 ships customer onboarding. If we onboard a customer now, every row they see lands in Bucket C ("organic") because no one has wired tagging into their IaC. M7 proves the wiring works against acme-demo as the canary customer.
 
 ---
 
-## 0. Decisions (locked before execution)
+## 0. Decisions (locked)
 
-1. **Testbed lives in this monorepo** under `testbed/` rather than a fresh `dify-aws-testbed` repo. Reason: zero new repo overhead, zero cross-org auth juggling, and Carl wants to ship fast. The `testbed/` directory is gitignored from production deploys (Vercel only ships `web/`). If/when we want public proof, we move it to its own repo at the end.
-2. **Workload: tiny ECS Fargate service, no RDS, no Dify.** A single task running `nginx:alpine` behind an ALB, ping itself once a minute. Spend < $15/month. Exercises ECS Split Cost Allocation Data (Bucket B) and ALB+ECS resource creation (Bucket A) without touching RDS/EKS/Lambda complexity. Dify is too heavy for a smoke test.
-3. **AWS account:** reuse Carl's existing `160631388992` (no new account). Keeps the existing CUR + S3 wiring unchanged. Tag isolation via `optimis:env=testbed`.
-4. **Region:** `us-east-1` to match the existing `connected_aws_accounts` row.
-5. **Cost Allocation Tag activation is the first step**, before any deploy. Tags are forward-only — costs incurred before activation can never be attributed retroactively. We activate `optimis:commit_sha`, `optimis:service`, `optimis:created_by_commit`, `optimis:last_modified_by_commit`, `optimis:environment`, `optimis:env`.
-6. **Validation cadence:** CUR delivers ~hourly with 4-12h delay typical, up to 24h worst case. Plan one calendar week. Each test step waits for CUR to catch up before assertion.
-7. **No Slack digest, no IAM lockdown, no PR-comment gate.** Those are Sprint 2 / polish. M7 is purely "does Bucket A and B produce non-zero, correct attributions on real data."
-8. **Don't add commits trailers.** Per global CLAUDE.md.
+1. **Testbed = `optimis-labs/acme-demo`.** It's already a real AWS workload (RDS + Lambda + API Gateway + S3 + VPC), already has a deploy workflow, already has a 4-commit "bad commit" catalog (N+1, hot loop, polling, uncompressed images) for exercising attribution. Carl's existing demo target. We just had to bolt on the tagging + deploy-record step.
+2. **AWS account: Carl's existing `160631388992`** (no new account). Reuses the existing `connected_aws_accounts` row + CUR pipeline.
+3. **CDK over Terraform.** acme-demo is CDK Python. The existing Optimis GitHub Action expects Terraform plan output, so it's not used here — instead `acme-demo/scripts/record_deploy.py` POSTs the deploy manifest directly via boto3 + urllib. Adding native CDK support to the Action is a Sprint 2.5 polish item.
+4. **Connect acme-demo as a repo in the Optimis dashboard before W3.** The `/v1/ingest/deploy` endpoint resolves `org_id` by matching `body.repo` (= `optimis-labs/acme-demo`) against `connected_repos.github_full_name`. If acme-demo isn't connected, the deploy POST returns 404.
+5. **No `optimis:created_by_commit` tracking.** CDK doesn't easily distinguish "first create" from "modify"; we always set `optimis:last_modified_by_commit` and rely on the engine's `resource_was_created_in_window` check to gate Bucket A correctly.
+6. **Cost ceiling:** acme-demo is ~$15/mo (RDS db.t3.micro is the bulk; Lambda + API GW are essentially free; VPC interface endpoints add ~$7). Acceptable for the duration of M7. Can be torn down via `cdk destroy` after results captured.
+7. **Don't add commits trailers.** Per global CLAUDE.md.
 
 ---
 
 ## 1. Pre-flight context
 
-**The moat (verbatim from CLAUDE.md):** every attribution row carries `method` + `confidence`. No competitor does this. M7 is the first run where those columns are populated by Bucket A or B (HIGH confidence). Today they're 100% Bucket C ("organic", N/A confidence) on Carl's 581 rows because no resource has any `optimis:*` tag.
+**The moat (verbatim from CLAUDE.md):** every attribution row carries `method` + `confidence`. M7 is the first run where those columns are populated by Bucket A (HIGH) on real data. Today they're 100% Bucket C ("organic", N/A confidence) on Carl's 581 rows because no resource has any `optimis:*` tag.
 
 **What's already built that M7 leverages, no changes:**
-- `api/app/services/attribution.py` — engine with Bucket A/B/C paths, baseline computation, multiple-deploy disambiguation. 323 lines.
-- `api/app/services/cur_ingest.py` — DuckDB-on-Parquet CUR reader. Already pulls `commit_sha` and `service_tag` from `resource_tags`. 428 lines.
-- `api/app/routes/ingest.py:POST /v1/ingest/deploy` — writes `deploys` row, parses `terraform_plan_json` for IaC changes.
-- `action/` — GitHub Action with `record` mode. Posts deploy manifest, parses `terraform show -json`, asserts tags.
-- `action/terraform-module/` — emits `optimis:commit_sha`, `optimis:service`, `optimis:environment` etc. as a `tags` map for `provider "aws" { default_tags { tags = ... } }`.
+- `api/app/services/attribution.py` — engine with Bucket A/B/C paths.
+- `api/app/services/cur_ingest.py` — already pulls `commit_sha` and `service_tag` from `resource_tags`.
+- `POST /v1/ingest/deploy` — accepts the manifest, writes to `deploys`, upserts `commits`, writes `service_changes`.
+- `acme-demo/stacks/acme_store.py` — now applies `optimis:*` tags via `Tags.of(stack).add(...)` and per-service tags on the three functional Lambdas + the S3 image bucket.
+- `acme-demo/.github/workflows/deploy.yml` — passes `${{ github.sha }}` into CDK context AND runs `scripts/record_deploy.py` after apply.
+- `acme-demo/scripts/record_deploy.py` — enumerates the CFN stack via boto3, builds the DeployManifest payload, POSTs to Optimis API.
 
-**What M7 needs that doesn't exist yet:**
-- `testbed/` directory: Terraform IaC for the smoke workload + a GitHub workflow + a `.optimis.yml`.
-- AWS console: Cost Allocation Tag activation, Split Cost Allocation Data toggle for ECS.
-- One real `terraform apply` from a tagged commit.
-- A redeploy from a second commit to exercise Bucket B.
-
-**Cost ceiling:** target ≤ $15/mo while testbed is up. We tear it down after M7 passes (or keep it as a permanent demo if Carl wants).
-
-**API key for the Action:** the `API_KEY` env var on Vercel (`73b6...`). Needs to live as a GitHub repo secret `OPTIMIS_API_KEY` on `optimis-labs/optimis`.
+**What does NOT need to exist for M7 to pass:**
+- ECS Fargate / Split Cost Allocation Data — acme-demo has no ECS, so Bucket B path 1 (`split_cost_allocation`) won't fire here. That's OK; M7 validates Bucket A via Lambda + RDS + API GW + S3 cost. Bucket B HIGH gets validated later when we ship an ECS workload (or we run it through a customer who has ECS).
+- The `optimis-labs/optimis` GitHub Action — bypassed for CDK; record_deploy.py replicates the manifest POST.
 
 ---
 
 ## 2. Workstreams
 
-Strict serial. Each step is verified before moving on. Use TaskCreate.
+Strict serial. Use TaskCreate.
 
-### W1 — Activate Cost Allocation Tags (forward-only; do this FIRST)
+### W1 — Set up GitHub secrets on acme-demo repo
 
-**Why first:** AWS Cost Allocation Tag activation is forward-only. Costs incurred before activation can never be attributed retroactively. Doing this before deploying the testbed means the very first hour of testbed cost has tag visibility in CUR.
+**Goal:** `optimis-labs/acme-demo` has the secrets needed to deploy and record.
 
 **Steps:**
+1. On the GitHub UI for `optimis-labs/acme-demo` → Settings → Secrets and variables → Actions:
+   - `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` — an IAM user in `160631388992` with permission to deploy this CDK stack. If acme-demo has been deployed before, these probably already exist. Verify.
+   - `OPTIMIS_API_KEY` — the value of `API_KEY` from Vercel env vars (`73b6...`).
+2. Confirm both secrets exist by triggering the workflow manually with `workflow_dispatch` and observing it doesn't fail at the credentials step.
 
-1. AWS Console → **Billing & Cost Management** → **Cost Allocation Tags** → **User-defined cost allocation tags**.
-2. Activate (`Status: Active`) each of these — they will appear here only after at least one resource has been tagged with them, OR you can pre-create them by running a no-op `aws ec2 create-tags` against any throwaway resource. Easiest: deploy the testbed first (W3), then come back here. **Override of order:** do W3 first, then this W1.
-
-   **Update:** swap W1 ↔ W3 ordering. The actual order is W2 → W3 → W1 → W4 → W5. The tags must exist on a resource before AWS Console will list them as activatable. Update TaskCreate accordingly.
-
-3. Activate these tags:
-   - `optimis:commit_sha`
-   - `optimis:created_by_commit`
-   - `optimis:last_modified_by_commit`
-   - `optimis:service`
-   - `optimis:environment`
-   - `optimis:env`
-
-4. Also enable **Split Cost Allocation Data** for ECS:
-   - **Billing & Cost Management** → **Cost Allocation Data** → **Split Cost Allocation Data** → Enable for ECS.
-   - This enables the `split_line_item_split_cost` and `split_line_item_parent_resource_id` columns in CUR that Path 1 of `attribution.py` reads.
-
-**Verification:** Cost Allocation Tags page shows all six tags as `Active`. Split Cost Allocation Data shows ECS as enabled.
+**Verification:** workflow runs to at least the `cdk bootstrap` step without auth errors.
 
 ---
 
-### W2 — Pre-stage testbed code (no deploy yet)
+### W2 — Connect acme-demo in the Optimis dashboard
 
-**Goal:** complete code lives in `testbed/` ready to `terraform init && apply`. Nothing deploys until W3.
+**Goal:** `optimis-labs/acme-demo` exists as a row in `connected_repos` for Carl's org, so `/v1/ingest/deploy` can resolve org_id.
 
-**Files to create:**
+**Steps:**
+1. Open `https://optimis-labs.vercel.app/repos`.
+2. Click "Connect Repo" → pick `optimis-labs/acme-demo` from the GitHub dropdown.
+3. Connection should succeed; the dashboard should redirect with `?repo=optimis-labs/acme-demo`.
 
-#### `testbed/.gitignore`
-```
-.terraform/
-*.tfstate
-*.tfstate.backup
-.terraform.lock.hcl
-plan.json
-plan.binary
-```
-
-#### `testbed/.optimis.yml`
-```yaml
-# Optimis service mapping for the testbed.
-# Maps logical service names → repo paths + AWS tags.
-services:
-  - name: nginx-edge
-    team: testbed
-    repo_paths:
-      - testbed/
-    aws_tags:
-      - optimis:service: nginx-edge
-```
-
-#### `testbed/main.tf`
-```hcl
-terraform {
-  required_version = ">= 1.7"
-  required_providers {
-    aws = { source = "hashicorp/aws", version = "~> 5.0" }
-  }
-
-  # Use a remote backend later; local state is fine for the smoke test.
-  # If you want remote state in S3, uncomment + bootstrap:
-  # backend "s3" { bucket = "optimis-testbed-tfstate" key = "testbed.tfstate" region = "us-east-1" }
-}
-
-provider "aws" {
-  region = "us-east-1"
-  default_tags {
-    tags = module.optimis_tags.tags
-  }
-}
-
-module "optimis_tags" {
-  source            = "../action/terraform-module"
-  commit_sha        = var.optimis_commit_sha
-  created_by_commit = var.optimis_created_by_commit
-  service           = "nginx-edge"
-  environment       = "testbed"
-  extra_tags        = { "optimis:env" = "testbed" }
-}
-
-# --- Networking (use the default VPC to keep this minimal) ---
-data "aws_vpc" "default" { default = true }
-data "aws_subnets" "default" {
-  filter {
-    name   = "vpc-id"
-    values = [data.aws_vpc.default.id]
-  }
-}
-
-# --- Security group: allow 80 in, all out ---
-resource "aws_security_group" "alb" {
-  name_prefix = "optimis-testbed-alb-"
-  vpc_id      = data.aws_vpc.default.id
-  ingress {
-    from_port   = 80
-    to_port     = 80
-    protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-  egress {
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-}
-
-resource "aws_security_group" "task" {
-  name_prefix = "optimis-testbed-task-"
-  vpc_id      = data.aws_vpc.default.id
-  ingress {
-    from_port       = 80
-    to_port         = 80
-    protocol        = "tcp"
-    security_groups = [aws_security_group.alb.id]
-  }
-  egress {
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-}
-
-# --- ALB ---
-resource "aws_lb" "edge" {
-  name               = "optimis-testbed"
-  internal           = false
-  load_balancer_type = "application"
-  security_groups    = [aws_security_group.alb.id]
-  subnets            = data.aws_subnets.default.ids
-}
-
-resource "aws_lb_target_group" "edge" {
-  name        = "optimis-testbed-tg"
-  port        = 80
-  protocol    = "HTTP"
-  vpc_id      = data.aws_vpc.default.id
-  target_type = "ip"
-  health_check { path = "/" matcher = "200" }
-}
-
-resource "aws_lb_listener" "edge" {
-  load_balancer_arn = aws_lb.edge.arn
-  port              = 80
-  protocol          = "HTTP"
-  default_action {
-    type             = "forward"
-    target_group_arn = aws_lb_target_group.edge.arn
-  }
-}
-
-# --- ECS Fargate ---
-resource "aws_ecs_cluster" "main" {
-  name = "optimis-testbed"
-}
-
-resource "aws_iam_role" "task_exec" {
-  name = "optimis-testbed-task-exec"
-  assume_role_policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Effect    = "Allow"
-      Principal = { Service = "ecs-tasks.amazonaws.com" }
-      Action    = "sts:AssumeRole"
-    }]
-  })
-}
-
-resource "aws_iam_role_policy_attachment" "task_exec" {
-  role       = aws_iam_role.task_exec.name
-  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
-}
-
-resource "aws_ecs_task_definition" "edge" {
-  family                   = "optimis-testbed-edge"
-  network_mode             = "awsvpc"
-  requires_compatibilities = ["FARGATE"]
-  cpu                      = "256"
-  memory                   = "512"
-  execution_role_arn       = aws_iam_role.task_exec.arn
-  container_definitions = jsonencode([{
-    name      = "nginx"
-    image     = "public.ecr.aws/nginx/nginx:${var.image_tag}"
-    essential = true
-    portMappings = [{ containerPort = 80, protocol = "tcp" }]
-  }])
-}
-
-resource "aws_ecs_service" "edge" {
-  name            = "optimis-testbed-edge"
-  cluster         = aws_ecs_cluster.main.id
-  task_definition = aws_ecs_task_definition.edge.arn
-  desired_count   = 1
-  launch_type     = "FARGATE"
-
-  network_configuration {
-    subnets          = data.aws_subnets.default.ids
-    security_groups  = [aws_security_group.task.id]
-    assign_public_ip = true
-  }
-
-  load_balancer {
-    target_group_arn = aws_lb_target_group.edge.arn
-    container_name   = "nginx"
-    container_port   = 80
-  }
-
-  # Propagate tags from task definition to tasks; required for Split Cost Allocation Data.
-  propagate_tags                     = "TASK_DEFINITION"
-  enable_ecs_managed_tags            = true
-  deployment_minimum_healthy_percent = 0
-  deployment_maximum_percent         = 200
-}
-
-output "alb_dns" { value = aws_lb.edge.dns_name }
-```
-
-#### `testbed/variables.tf`
-```hcl
-variable "optimis_commit_sha" {
-  type        = string
-  description = "Set by the Optimis GitHub Action via TF_VAR_optimis_commit_sha."
-}
-
-variable "optimis_created_by_commit" {
-  type        = string
-  description = "Set on first apply only, locked thereafter."
-  default     = null
-}
-
-variable "image_tag" {
-  type        = string
-  description = "nginx image tag — bumped per deploy to exercise Bucket B."
-  default     = "1.27-alpine"
-}
-```
-
-#### `.github/workflows/testbed-deploy.yml` (repo-root, not under testbed/)
-```yaml
-name: Testbed deploy
-
-on:
-  push:
-    branches: [main]
-    paths: ["testbed/**", ".github/workflows/deploy.yml"]
-  workflow_dispatch: {}
-
-jobs:
-  apply:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write    # for AWS OIDC if you wire it; otherwise use access keys
-    defaults:
-      run:
-        working-directory: testbed
-    env:
-      TF_VAR_optimis_commit_sha: ${{ github.sha }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: aws-actions/configure-aws-credentials@v4
-        with:
-          aws-region: us-east-1
-          aws-access-key-id:     ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-
-      - uses: hashicorp/setup-terraform@v3
-        with: { terraform_version: 1.7.5 }
-
-      - run: terraform init
-      - run: terraform plan -out=plan.binary
-      - run: terraform show -json plan.binary > plan.json
-      - run: terraform apply -auto-approve plan.binary
-
-      - uses: optimis-labs/optimis@main   # or pin a SHA once stable
-        with:
-          mode: record
-          api_url: https://optimis-labs.vercel.app
-          api_key: ${{ secrets.OPTIMIS_API_KEY }}
-          terraform_plan_json: testbed/plan.json
-          inject_tags: "true"
-```
-
-**Verification:** `cd testbed && terraform init && terraform plan -var optimis_commit_sha=local-test`. Plan should show ~10 resources. If it fails, fix typos before W3.
+**Verification:** Supabase Studio → `connected_repos` → has a row for `optimis-labs/acme-demo` with `org_id = 4eb37292-a2d4-4b24-ad53-8e27adedd2e3` (Carl's personal org).
 
 ---
 
-### W3 — First deploy (Bucket A: IaC creation)
+### W3 — First tagged deploy of acme-demo
 
-**Goal:** apply the testbed for the first time. Every resource carries `optimis:commit_sha=<commit>` and `optimis:created_by_commit=<commit>` by virtue of `default_tags`. Within ~24h, CUR rows for these new resources have those tags present. Within an hour after the next CUR ingest, `attribution.py` writes `commit_attributions` rows with `method=iac_create`, `confidence=HIGH`.
+**Goal:** every resource in the CFN stack carries `optimis:commit_sha=<commit>`. Within ~24h, CUR rows for these resources have those tags present. Within an hour after the next CUR ingest, `attribution.py` writes `commit_attributions` rows with `method=iac_create`, `confidence=HIGH`.
 
 **Steps:**
 
-1. **GitHub repo secrets** on `optimis-labs/optimis`:
-   - `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` — IAM user with permission to manage ECS/ALB/IAM in account `160631388992`. **Use a NEW IAM user scoped to ECS/ELB/IAM/EC2 — do not reuse the CUR-read-only user.** Document the policy inline in `testbed/README.md` (W7).
-   - `OPTIMIS_API_KEY` — value of the `API_KEY` env var on Vercel.
+1. Carl pushes to `optimis-labs/acme-demo` `main` (the changes from this session — tagging + workflow + record_deploy.py — already amount to a deployable commit). The workflow runs:
+   - `cdk bootstrap` (idempotent if already done).
+   - `cdk deploy --context commit_sha=<sha>`.
+   - `python scripts/record_deploy.py` POSTs the deploy manifest. Workflow logs show `→ 200 {deploy_id...}`.
 
-2. **First commit** (`feat: add testbed nginx service`): everything in W2 + the action/workflow. Push to `main`. The workflow runs:
-   - `terraform apply` creates the cluster, service, task, ALB, target group, security groups (~10 resources).
-   - The `optimis-labs/optimis` action reads `plan.json`, posts `POST /v1/ingest/deploy` with the create deltas + commit SHA + the resource list.
-
-3. **Manual sanity check immediately after apply:**
+2. Manual sanity check immediately after deploy:
    ```bash
-   aws ecs list-tags-for-resource \
-     --resource-arn $(aws ecs describe-services --cluster optimis-testbed \
-       --services optimis-testbed-edge --query 'services[0].serviceArn' --output text)
+   aws lambda list-tags --resource arn:aws:lambda:us-east-1:160631388992:function:AcmeStore-ProductsFn-XXX
    ```
-   Should include `optimis:commit_sha`, `optimis:created_by_commit`, `optimis:service=nginx-edge`.
+   Should include `optimis:commit_sha`, `optimis:service=product-catalog`, `optimis:last_modified_by_commit`, `optimis:env=acme-demo`.
 
-4. **Now go back to W1 and activate the cost allocation tags** in the Billing console (they only show up as activatable once present on a resource).
-
-5. **Wait for CUR.** AWS publishes new CUR Parquet files multiple times daily; restatements happen for ~72h. Wait at least **6 hours** before the next step; ideally **24 hours**.
-
-6. **Trigger ingestion + attribution:**
    ```bash
-   cd api && uv run python -c "
+   aws rds list-tags-for-resource --resource-name arn:aws:rds:us-east-1:160631388992:db:acmestore-XXX
+   ```
+   Should include the stack-level tags (no service tag for RDS — it's shared infra).
+
+3. **Now go to the AWS Billing console and activate cost allocation tags:**
+   - Billing → Cost Allocation Tags → User-defined cost allocation tags
+   - Activate: `optimis:commit_sha`, `optimis:service`, `optimis:last_modified_by_commit`, `optimis:environment`, `optimis:env`
+   - These will only show up as activatable AFTER step 2's tags exist on resources. If they don't appear, refresh — there's a small AWS-side propagation lag.
+
+4. **Wait for CUR.** AWS publishes new CUR Parquet multiple times daily; restatements happen for ~72h. Wait at least **6 hours**, ideally **24 hours**.
+
+5. **Trigger ingestion + attribution from the optimis repo:**
+   ```bash
+   cd optimis/api && uv run python -c "
    from app.database import get_db
    from app.services import cur_ingest, attribution as a
    from datetime import datetime
@@ -386,95 +116,84 @@ jobs:
    ```
 
 **Verification:**
-- Supabase: `commit_attributions` table has at least one row with the testbed commit SHA and `method='iac_create'` and `confidence='HIGH'`.
-- Supabase: `resource_costs` rows for the new ECS cluster/ALB carry `commit_sha=<the testbed commit SHA>` and `service_tag='nginx-edge'`.
-- Dashboard `/dashboard/spend` (if shipped) or direct query: testbed commit appears with a non-zero attributed delta.
+- Supabase: `commit_attributions` table has at least one row with the W3 commit SHA, `method='iac_create'`, `confidence='HIGH'`.
+- Supabase: `resource_costs` rows for the new Lambda functions / RDS instance / S3 bucket carry `commit_sha=<W3 commit>` and (for the tagged ones) `service_tag` populated.
+- Optimis dashboard `/dashboard/spend` (if shipped): the W3 commit appears with a non-zero attributed delta and HIGH confidence badge.
 
-**If the verification fails:**
-- **No tags in CUR after 24h:** check that you actually activated the tags in W1 step 6, AND that the resources were created AFTER activation. If you created them first (which the swap-of-order asks you to), you have to wait for the next CUR cycle after activation. May need to re-trigger by scaling the service to 0 then back to 1.
-- **Tags present but no `commit_attributions` row:** instrument `attribute_window` with logging to see which path each (resource_id, hour) takes. Most likely cause: baseline lookback returns 0 prior cost so `delta < MIN_DELTA_USD`. Adjust `MIN_DELTA_USD = 0.01` in `attribution.py` for the test, revert after.
-- **`commit_attributions` row but wrong method:** read §4.4 of `attribution-engine.md` against the actual CUR row. Most likely: missing `split_line_item_split_cost` (Bucket B will degrade to deploy_window_single).
+**If verification fails — debug paths:**
+- **No tags in CUR after 24h:** double-check W3 step 3 (cost allocation tag activation). Tags are forward-only. If tags were applied to resources BEFORE activation, those resources need to be "touched" (e.g., trigger a no-op CDK redeploy) so AWS picks them up in the next CUR cycle.
+- **Tags present but no `commit_attributions` row:** add print statements to `attribute_window` and check which path each (resource_id, hour) takes. Most likely cause: the noise floor `MIN_DELTA_USD = 1.0` in `attribution.py` filters out small deltas. Lambda costs can be sub-cent per hour. Temporarily lower to `0.001` for debugging.
+- **`commit_attributions` row exists but `method != 'iac_create'`:** the `resource_was_created_in_window` helper returned False. This requires the resource to NOT exist in CUR before the deploy window. If acme-demo was previously deployed, the resources already existed and the engine correctly attributes them as `deploy_window_single` (MEDIUM) instead of `iac_create` (HIGH). To get a clean Bucket A run, `cdk destroy` first then redeploy on a fresh commit — this forces all resources to be brand-new in CUR.
 
 ---
 
-### W4 — Second deploy (Bucket B: code change with SHA tag)
+### W4 — Second deploy (introduces a "bad commit", validates re-attribution)
 
-**Goal:** redeploy with a new image tag. Every task in the new revision carries the new `optimis:commit_sha`. Split Cost Allocation Data attributes per-task hourly cost to the new SHA. Engine writes `commit_attributions` with `method='split_cost_allocation'` (or `deploy_window_single` if Split is unavailable).
+**Goal:** apply one of acme-demo's pre-baked bad commits (N+1, hot loop, etc.) as a real commit. Cost rises measurably. Engine attributes the rise to the bad commit.
 
 **Steps:**
 
-1. Edit `testbed/variables.tf` → change `image_tag` default to `1.27.1-alpine`.
-2. Commit (`chore: bump nginx tag to 1.27.1-alpine`). Push.
-3. Workflow runs, `terraform apply` updates the task definition, ECS rolls the service.
-4. Sanity check the new task tags:
+1. Pick the simplest bad commit: **N+1 Query (product-catalog)**. In `lambdas/products/handler.py`, swap the JOIN block for the `[BAD: N+1]` block (commented in the file). Commit message `feat: introduce N+1 in product list`.
+2. Push. Workflow deploys with the new commit SHA in tags.
+3. Run the load test for 30 minutes to make the spike visible in CUR:
    ```bash
-   aws ecs list-tasks --cluster optimis-testbed --service-name optimis-testbed-edge \
-     --query 'taskArns[0]' --output text \
-     | xargs -I{} aws ecs list-tags-for-resource --resource-arn {}
+   python scripts/load_test.py --api-url <api-gw-url> --pattern n1 --duration 1800
    ```
-   Should show `optimis:commit_sha=<W4 commit>`.
-5. **Wait at least 6h** for CUR + Split Cost Allocation Data (the Split data lags 24h typically).
-6. Re-run the ingest+attribute one-liner from W3 step 6.
+4. Wait 6-24h for CUR.
+5. Re-run the ingest+attribute one-liner from W3 step 5.
 
 **Verification:**
-- `resource_costs` rows for the ECS task during the rollover hour have BOTH old and new commit SHAs (as separate rows, one per task task SHA).
-- `commit_attributions` table has a new row with the W4 commit SHA, `method='split_cost_allocation'` (preferred) or `method='deploy_window_single'` (fallback if Split unavailable), `confidence='HIGH'` or `'MEDIUM'` respectively.
-- The W3 commit's attribution still exists (not blown away by re-ingest — verify via `commit_attributions.commit_sha`).
+- `commit_attributions` row for the W4 commit, with non-zero `cost_delta_usd`, ideally `method='iac_create'` (since the new deploy "creates" task definition revisions etc.) or `method='deploy_window_single'` (MEDIUM) for resources that existed before.
+- The W3 commit's attribution still exists.
 
 ---
 
 ### W5 — Final report + decision
 
-**Goal:** decide whether to (a) tear down testbed and move to Sprint 2, (b) keep testbed as a permanent demo, or (c) iterate on attribution if the results are wrong.
+**Goal:** results captured, decision made on Sprint 2 readiness.
 
 **Steps:**
 
 1. Write `docs/results/m7-results.md` with:
-   - Total testbed AWS spend incurred (read from CUR).
-   - Number of `commit_attributions` rows produced per method.
-   - Confidence distribution.
-   - Wall-clock from deploy → attribution visible (deploy push timestamp vs `commit_attributions.created_at`).
-   - Any tag-activation gotchas / config caveats.
-
-2. Decision:
-   - **All HIGH-confidence Bucket A + B rows present?** → moat works. Proceed to Sprint 2.
-   - **Bucket A works, B doesn't (Split unavailable):** ship Sprint 2 anyway, document Bucket B as "requires Split Cost Allocation Data activation by customer." This is fine — `deploy_window_single` is the documented fallback at MEDIUM confidence.
-   - **Bucket A produces wrong dollar amounts:** debug attribution.py before Sprint 2. Most likely cause: baseline computation; the 14-day lookback is empty so `delta = total_cost`. May need a special-case for "first-ever appearance of a resource" → attribute full cost as iac_create, no baseline subtraction needed (the engine already does this — verify).
-
-3. Tear-down (if chosen):
-   ```bash
-   cd testbed && terraform destroy -auto-approve -var optimis_commit_sha=teardown
-   ```
-   Wait for CUR to ingest the missing-resource state, re-run attribution. Verify no orphan `commit_attributions` rows for the W4 commit after teardown — the engine should not invent new attributions for a resource that no longer exists.
+   - Wall-clock from W3 push → first `commit_attributions` row materialized.
+   - Number of rows per (method, confidence).
+   - Total testbed AWS spend incurred during M7.
+   - Tag activation gotchas encountered.
+2. Decide:
+   - **Bucket A HIGH rows present and dollar amounts plausible?** → moat works. Sprint 2 unblocked.
+   - **Bucket A doesn't fire (only Bucket B-fallback / C):** debug attribution.py before Sprint 2. Common gap: `resource_was_created_in_window` is too strict for resources whose CUR-visible "creation" lags actual creation by many hours.
+   - **Tag activation impossible without re-deploys:** document this in Sprint 2 onboarding as a known UX gap; consider a pre-deploy "warmup" recommendation.
+3. Optional tear-down: `cdk destroy` if Carl doesn't want acme-demo running indefinitely.
 
 ---
 
 ## 3. Risk register
 
-- **Cost overrun:** the testbed is ALB ($16/mo bare) + Fargate (.25 vCPU 0.5GB ≈ $7/mo) + a couple of public IPs (~$3/mo) = **~$26/mo if left running**. Slightly over the $15 target. Mitigation: tear down after W5. Or skip the ALB and put the task on a public IP directly (drops to ~$10/mo) — but loses the "real-world web app" smoke value. Acceptable.
-- **Tag activation oversight:** if W1 is skipped or done after W3, the first-deploy CUR rows have no tag visibility and Bucket A produces no attribution. Mitigation: explicit re-test after activation, possibly forcing an ECS task replacement.
+- **acme-demo not deployed yet:** if this is the first deploy ever, `cdk bootstrap` may need to run interactively. Workflow handles it. If it fails, Carl runs `cdk bootstrap` locally with his AWS creds first.
+- **Cost allocation tag activation lag:** AWS takes a few hours to surface new tags in the activatable list. Don't panic if they're not there immediately after W3 step 2.
 - **CUR delivery lag:** standard 4-12h, occasionally 24h+. M7 takes a calendar week to fully validate. Don't rush.
-- **Split Cost Allocation Data not enabled:** Bucket B degrades to `deploy_window_single`. Acceptable for M7; document as a Sprint 2 onboarding step.
-- **AWS IAM blast radius:** the new IAM user for the GitHub Action needs ECS/ELB/IAM/EC2 write. That's broad. Mitigation: scope to the testbed resources via tag-based IAM conditions (`optimis:env=testbed`). Document in `testbed/README.md`.
-- **Terraform state in repo:** `.gitignore` excludes `*.tfstate`. Local state is fine for this smoke test; the CI runner re-creates state per run, which is wrong long-term but acceptable for a few deploys. Migrate to S3 backend if M7 extends past a week.
+- **No Split Cost Allocation Data on this workload:** acme-demo is Lambda+RDS, not ECS. Bucket B HIGH (`split_cost_allocation`) won't fire. Validate it later with a different workload (or a customer who has ECS Fargate). This is a known limitation, not a failure.
+- **`record_deploy.py` requires the repo to be CONNECTED in Optimis first** (W2). If Carl forgets, the API returns 404 and W3 step 1 fails at the record-deploy step.
+- **IAM permissions for record_deploy.py:** the script calls `cloudformation:ListStackResources` + `lambda:GetFunctionConfiguration` + `sts:GetCallerIdentity`. Most CDK-deploy IAM users already have these. If not, add to the workflow's IAM user.
+- **`record_deploy.py` mis-tagging "create" for unchanged resources on subsequent deploys:** intentional. The attribution engine's `resource_was_created_in_window` check gates Bucket A correctly — only resources actually new in CUR get attributed as iac_create.
 
 ---
 
 ## 4. End-of-task
 
-1. Commit all `testbed/` files plus this plan (already committed).
-2. Carl runs the AWS-side steps (W1, W3 step 1, W4 manual checks, W5 teardown).
-3. Claude session re-runs the ingest/attribute one-liner after each CUR window (W3 step 6, W4 step 6) and reports the row counts.
-4. Final report written to `docs/results/m7-results.md` and committed.
-5. Plan file is preserved (not deleted) — M7 is a reusable runbook for any future cloud or workload validation.
+1. Carl runs the AWS-side steps (W1, W2, push trigger, console tag activation, observe).
+2. Claude session re-runs the ingest/attribute one-liner after each CUR window (W3 step 5, W4 step 5) and reports row counts + sanity checks.
+3. Final report `docs/results/m7-results.md` written and committed.
+4. **This plan file is preserved** — M7 is a reusable runbook.
 
 ---
 
-## 5. What this plan does NOT do (deferred to Sprint 2 explicitly)
+## 5. What this plan does NOT do (deferred)
 
-- CloudFormation one-click stack for new customer onboarding.
-- `POST /v1/aws-accounts` + `/test` endpoints.
-- `/dashboard/aws-accounts` UI.
-- IAM least-privilege lockdown of Optimis-side credentials.
-- Slack digest.
-- Any change to the existing `connected_aws_accounts` row for Carl.
+- CloudFormation one-click stack for new customer onboarding → Sprint 2 W2.
+- `POST /v1/aws-accounts` + `/test` endpoints → Sprint 2 W3.
+- `/dashboard/aws-accounts` UI → Sprint 2 W4.
+- IAM least-privilege lockdown of Optimis-side credentials → Sprint 2 W6.
+- Slack digest → Sprint 2 W5.
+- Native CDK support in the `optimis-labs/optimis` GitHub Action → Sprint 2.5 polish (the `record_deploy.py` script proves the contract works without touching the published action).
+- ECS Fargate workload to validate Bucket B HIGH (`split_cost_allocation`) → either part of Sprint 2's first paying customer if they have ECS, or a separate "M7.5 — ECS validation" workstream later.
