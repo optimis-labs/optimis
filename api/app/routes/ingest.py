@@ -148,8 +148,25 @@ def ingest_deploy(
     }
     db.table("deploys").insert(deploy_row).execute()
 
-    # 4. Upsert service_changes for each service touched
+    # 4. Upsert service_changes for each service touched.
+    # Auto-create any service rows that don't exist yet — a deploy is the first
+    # signal we have that a service exists, so we shouldn't require pre-registration.
     if body.services_touched:
+        existing = (
+            db.table("services")
+            .select("id")
+            .in_("id", body.services_touched)
+            .execute()
+            .data
+        )
+        existing_ids = {r["id"] for r in existing}
+        missing = [sid for sid in body.services_touched if sid not in existing_ids]
+        if missing:
+            db.table("services").insert([
+                {"id": sid, "name": sid, "team": "unknown"}
+                for sid in missing
+            ]).execute()
+
         change_type = "infra" if body.iac_changes else "application"
         confidence = "high" if body.iac_changes else "medium"
         per_service = bucket_a / len(body.services_touched) if bucket_a else None
