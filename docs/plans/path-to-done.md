@@ -63,6 +63,10 @@ Out of scope for "done": IDE extension, multi-cloud, AWS Organizations multi-acc
 
 **Pass criterion:** `commit_attributions` table has rows where `method='split_cost_allocation'`, `confidence='HIGH'`, `commit_sha` = the second commit's SHA.
 
+**Status as of 2026-04-25:** Code shipped, awaiting CUR validation.
+- Commit 1 (ECS add): `7e9e15a` — deployed ~22:35 UTC, Record deploy → 200
+- Commit 2 (BUILD_ID bump): `63f4917` — deployed ~22:40 UTC, Record deploy → 200
+
 **On pass:** append Bucket B section to `docs/results/m7-results.md`. Optional: leave ECS running ($30/mo) for ongoing validation, OR `cdk destroy` and document. Proceed to Phase 3.
 
 **Time estimate:** ~1hr CDK code, 24-48h calendar wait for two CUR cycles.
