@@ -1,0 +1,46 @@
+name: Testbed deploy (M7)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "testbed/**"
+      - ".github/workflows/testbed-deploy.yml"
+  workflow_dispatch: {}
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: testbed
+    env:
+      TF_VAR_optimis_commit_sha: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-region: us-east-1
+          aws-access-key-id:     ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.7.5
+
+      - run: terraform init
+      - run: terraform plan -out=plan.binary
+      - run: terraform show -json plan.binary > plan.json
+      - run: terraform apply -auto-approve plan.binary
+
+      # Record the deploy with Optimis so attribution can run.
+      - uses: optimis-labs/optimis@main
+        with:
+          mode: record
+          api_url: https://optimis-labs.vercel.app
+          api_key: ${{ secrets.OPTIMIS_API_KEY }}
+          terraform_plan_json: testbed/plan.json
+          inject_tags: "true"

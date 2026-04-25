@@ -1,0 +1,9 @@
+# Optimis service mapping for the M7 testbed.
+# Maps logical service names → repo paths + AWS tags.
+services:
+  - name: nginx-edge
+    team: testbed
+    repo_paths:
+      - testbed/
+    aws_tags:
+      - optimis:service: nginx-edge
