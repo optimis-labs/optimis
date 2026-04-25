@@ -15,6 +15,7 @@ dependencies = [
     "faker>=25.0.0",
     "supabase>=2.0.0",
     "pyjwt[crypto]>=2.8.0",
+    "duckdb>=1.1.0",
 ]
 
 [project.optional-dependencies]

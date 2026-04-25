@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Security
+from fastapi import APIRouter, Depends, HTTPException, Query, Security
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
 from supabase import Client
@@ -9,6 +9,8 @@ from supabase import Client
 from app.config import settings
 from app.database import get_db
 from app.schemas.attribution import DeployManifest
+from app.services import attribution as attribution_svc
+from app.services import cur_ingest
 
 router = APIRouter(tags=["ingest"])
 bearer = HTTPBearer(auto_error=False)
@@ -169,4 +171,68 @@ def ingest_deploy(
         deploy_id=deploy_id,
         bucket_a_estimate_usd=round(bucket_a, 2),
         tags_applied=body.tags_applied,
+    )
+
+
+# --- New: CUR ingestion cron (M4) -----------------------------------------
+
+class CurIngestAccountResult(BaseModel):
+    account_id: str
+    source: str
+    window_start: str
+    window_end: str
+    resource_cost_rows: int
+    cost_record_rows: int
+    attribution_rows: int
+
+
+class CurIngestResponse(BaseModel):
+    accounts_processed: int
+    results: list[CurIngestAccountResult]
+
+
+@router.post("/ingest/cur/run", response_model=CurIngestResponse)
+def run_cur_ingest(
+    account_id: str | None = Query(
+        None,
+        description="Optionally restrict to one connected_aws_accounts.id (debug/manual reruns).",
+    ),
+    db: Client = Depends(get_db),
+    _: str = Depends(_verify_api_key),
+):
+    """Daily CUR ingest entrypoint. Called by the Vercel cron forwarder.
+
+    Per active `connected_aws_accounts` row:
+      1. Pull recent CUR rows into `resource_costs` + roll into `cost_records`
+      2. Re-attribute the ingested window via the attribution engine
+    """
+    q = db.table("connected_aws_accounts").select("*").eq("status", "active")
+    if account_id:
+        q = q.eq("id", account_id)
+    accounts = q.execute().data or []
+
+    results: list[CurIngestAccountResult] = []
+    for acct in accounts:
+        summary = cur_ingest.ingest(acct, db)
+        attr_rows = 0
+        if summary["resource_cost_rows"] > 0:
+            attr_rows = attribution_svc.attribute_window(
+                account_id=acct["aws_account_id"],
+                window_start=datetime.fromisoformat(
+                    summary["window_start"].replace("Z", "+00:00")
+                ),
+                window_end=datetime.fromisoformat(
+                    summary["window_end"].replace("Z", "+00:00")
+                ),
+                db=db,
+                org_id=acct["org_id"],
+            )
+        results.append(CurIngestAccountResult(
+            **summary,
+            attribution_rows=attr_rows,
+        ))
+
+    return CurIngestResponse(
+        accounts_processed=len(accounts),
+        results=results,
     )

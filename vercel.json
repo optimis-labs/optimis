@@ -8,5 +8,11 @@
       "entrypoint": "api",
       "routePrefix": "/api"
     }
-  }
+  },
+  "crons": [
+    {
+      "path": "/cron/ingest-cur",
+      "schedule": "0 8 * * *"
+    }
+  ]
 }
