@@ -1,10 +1,10 @@
-import { Sidebar } from "@/components/sidebar";
+import { TopNav } from "@/components/top-nav";
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex min-h-screen bg-background dot-grid">
-      <Sidebar />
-      <main className="flex-1 overflow-auto relative">{children}</main>
+    <div className="min-h-screen bg-background dot-grid">
+      <TopNav />
+      <main className="relative">{children}</main>
     </div>
   );
 }

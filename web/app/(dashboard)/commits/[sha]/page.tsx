@@ -75,8 +75,8 @@ function CommitDetailPageContent({ params }: { params: Promise<{ sha: string }> 
   if (error || !detail) {
     return (
       <div className="p-8">
-        <Link href="/spend" className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-primary font-mono uppercase tracking-wider mb-4">
-          <ArrowLeft className="h-3 w-3" /> Back to Spend
+        <Link href="/dashboard" className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-primary font-mono uppercase tracking-wider mb-4">
+          <ArrowLeft className="h-3 w-3" /> Back to dashboard
         </Link>
         <div className="text-red-400 text-sm font-mono">{error ?? "No detail found."}</div>
       </div>
@@ -97,8 +97,8 @@ function CommitDetailPageContent({ params }: { params: Promise<{ sha: string }> 
 
   return (
     <div className="p-6 md:p-10 space-y-6 max-w-6xl">
-      <Link href="/spend" className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-primary font-mono uppercase tracking-wider">
-        <ArrowLeft className="h-3 w-3" /> Back to Spend
+      <Link href="/dashboard" className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-primary font-mono uppercase tracking-wider">
+        <ArrowLeft className="h-3 w-3" /> Back to dashboard
       </Link>
 
       {/* Header */}

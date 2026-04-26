@@ -1,385 +1,633 @@
 "use client";
 
 import Link from "next/link";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { api, type ConnectedRepo, type PREstimate, type ServiceCostSummary } from "@/lib/api";
-import { fmt$, fmtDate, fmtPct } from "@/lib/utils";
-import { Sparkline } from "@/components/sparkline";
-import { useAuth } from "@/components/auth-provider";
 import {
-  TrendingUp,
-  TrendingDown,
-  Minus,
-  DollarSign,
-  Server,
-  AlertTriangle,
-  DatabaseZap,
-  GitBranch,
-  XCircle,
-  Zap,
-  ArrowRight,
-  RefreshCw,
+  AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid,
+} from "recharts";
+import {
+  GitCommit, GitBranch, Server, Layers, Activity,
+  TrendingUp, TrendingDown, ArrowUpRight, AlertCircle, Database,
 } from "lucide-react";
+import {
+  api,
+  type AttributionRow,
+  type ServiceCostSummary,
+  type SpendSummaryData,
+} from "@/lib/api";
+import { useAuth } from "@/components/auth-provider";
 
-function TrendBadge({ pct }: { pct: number }) {
-  if (Math.abs(pct) < 1) {
-    return (
-      <span className="inline-flex items-center gap-1 text-muted-foreground text-xs font-mono">
-        <Minus className="h-3 w-3" /> {fmtPct(pct)}
-      </span>
-    );
+const RANGE_DAYS = 14;
+const PALETTE = ["#22c55e", "#33d6a6", "#60a5fa", "#f59e0b", "#a78bfa", "#f472b6", "#34d399"];
+const BUCKET_LABEL: Record<string, string> = {
+  A: "infra change",
+  B: "service usage",
+  C: "baseline",
+  ambiguous: "co-deployed",
+};
+
+type CommitImpact = {
+  sha: string;
+  message: string | null;
+  author: string | null;
+  pr_number: number | null;
+  total_delta_usd: number;
+  bucket: string;
+  confidence: string;
+  resource_count: number;
+  earliest: string | null;
+};
+
+function fmtMoney(n: number, digits = 2) {
+  if (n === 0) return "$0";
+  if (Math.abs(n) < 0.01) return n >= 0 ? "<$0.01" : "<-$0.01";
+  if (Math.abs(n) >= 1000) {
+    return (n < 0 ? "-$" : "$") + (Math.abs(n) / 1000).toFixed(1) + "k";
   }
-  if (pct > 0) {
-    return (
-      <span className="inline-flex items-center gap-1 text-red-400 text-xs font-mono">
-        <TrendingUp className="h-3 w-3" /> {fmtPct(pct)}
-      </span>
-    );
+  return (n < 0 ? "-$" : "$") + Math.abs(n).toFixed(digits);
+}
+
+function fmtRelative(iso: string | null) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  const diff = (Date.now() - d.getTime()) / 1000;
+  if (diff < 60) return "just now";
+  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+  if (diff < 86400 * 7) return `${Math.floor(diff / 86400)}d ago`;
+  return d.toLocaleDateString();
+}
+
+function rankConfidence(c: string) {
+  return ({ HIGH: 3, MEDIUM: 2, LOW: 1, "N/A": 0 } as Record<string, number>)[c] ?? 0;
+}
+
+function aggregateCommits(rows: AttributionRow[]): CommitImpact[] {
+  const map = new Map<string, CommitImpact>();
+  for (const r of rows) {
+    if (!r.commit_sha) continue;
+    let c = map.get(r.commit_sha);
+    if (!c) {
+      c = {
+        sha: r.commit_sha,
+        message: r.message,
+        author: r.author,
+        pr_number: r.pr_number,
+        total_delta_usd: 0,
+        bucket: r.bucket,
+        confidence: r.confidence,
+        resource_count: 0,
+        earliest: r.hour,
+      };
+      map.set(r.commit_sha, c);
+    }
+    c.total_delta_usd += r.cost_delta_usd;
+    c.resource_count += 1;
+    if (rankConfidence(r.confidence) > rankConfidence(c.confidence)) c.confidence = r.confidence;
+    if (r.bucket === "A" && c.bucket !== "A") c.bucket = "A";
+    if (!c.earliest || r.hour < c.earliest) c.earliest = r.hour;
   }
-  return (
-    <span className="inline-flex items-center gap-1 text-primary text-xs font-mono">
-      <TrendingDown className="h-3 w-3" /> {fmtPct(pct)}
-    </span>
+  return Array.from(map.values()).sort(
+    (a, b) => Math.abs(b.total_delta_usd) - Math.abs(a.total_delta_usd),
   );
 }
 
-function ServiceRow({ s, idx, selectedRepo }: { s: ServiceCostSummary; idx: number; selectedRepo: string | null }) {
-  const detailHref = selectedRepo
-    ? `/services/${encodeURIComponent(s.service_id)}?repo=${encodeURIComponent(selectedRepo)}`
-    : `/services/${encodeURIComponent(s.service_id)}`;
+function isAwsServiceCode(name: string): boolean {
+  return /^(Amazon|AWS|aws[a-z])/.test(name);
+}
+
+function buildTimeline(services: ServiceCostSummary[], days: number) {
+  const out: Array<Record<string, number | string>> = [];
+  const today = new Date();
+  for (let i = days - 1; i >= 0; i--) {
+    const d = new Date(today);
+    d.setDate(today.getDate() - i);
+    const iso = d.toISOString().slice(0, 10);
+    const row: Record<string, number | string> = {
+      date: d.toLocaleDateString(undefined, { month: "short", day: "numeric" }),
+      iso,
+    };
+    for (const s of services) {
+      const v = s.sparkline[s.sparkline.length - 1 - i] ?? 0;
+      row[s.service_id] = Number(v);
+    }
+    out.push(row);
+  }
+  return out;
+}
+
+export default function DashboardPage() {
   return (
-    <tr className={`row-hover border-b border-border animate-fade-in-up stagger-${Math.min(idx + 1, 8)}`}>
-      <td className="px-6 py-4">
-        <Link href={detailHref} className="font-medium text-foreground hover:text-primary transition-colors">
-          {s.service_name}
-        </Link>
-        <p className="text-[11px] text-muted-foreground mt-0.5 font-mono">{s.team}</p>
-      </td>
-      <td className="px-6 py-4 text-right">
-        <span className="font-mono text-sm text-primary glow-text-subtle">{fmt$(s.total_usd)}</span>
-      </td>
-      <td className="px-6 py-4 text-right">
-        <TrendBadge pct={s.pct_change} />
-      </td>
-      <td className="px-6 py-4">
-        <Sparkline data={s.sparkline} color={s.pct_change > 10 ? "#ef4444" : "#22c55e"} />
-      </td>
-      <td className="px-6 py-4 text-right">
-        <Link
-          href={detailHref}
-          className="text-xs text-muted-foreground hover:text-primary transition-colors font-mono uppercase tracking-wider"
-        >
-          Detail →
-        </Link>
-      </td>
-    </tr>
+    <Suspense fallback={<DashboardSkeleton />}>
+      <DashboardContent />
+    </Suspense>
   );
 }
 
-type EmptyScenario = "no-repos" | "no-aws" | "no-data" | "error";
+function DashboardContent() {
+  const searchParams = useSearchParams();
+  const { loading: authLoading, accessToken } = useAuth();
+  const selectedRepo = searchParams.get("repo");
 
-function EmptyState({
-  scenario,
-  error,
-  onRetry,
-}: {
-  scenario: EmptyScenario;
-  error?: string | null;
-  onRetry?: () => void;
-}) {
-  if (scenario === "error") {
-    return (
-      <div className="bg-destructive/5 border border-destructive/20 rounded-[var(--radius)] p-6 animate-fade-in-up stagger-5">
-        <div className="flex items-start gap-3">
-          <XCircle className="h-5 w-5 text-red-400 shrink-0 mt-0.5" />
-          <div className="flex-1">
-            <p className="text-sm font-semibold text-foreground mb-1">Failed to load cost data</p>
-            <p className="text-xs text-red-400 font-mono break-all">{error}</p>
-          </div>
-          {onRetry && (
-            <button
-              onClick={onRetry}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-secondary border border-border text-xs font-mono text-muted-foreground hover:text-foreground rounded-[var(--radius-sm)] transition-colors"
-            >
-              <RefreshCw className="h-3 w-3" /> Try again
-            </button>
-          )}
+  const [spend, setSpend] = useState<SpendSummaryData | null>(null);
+  const [services, setServices] = useState<ServiceCostSummary[]>([]);
+  const [attributions, setAttributions] = useState<AttributionRow[]>([]);
+  const [reposCount, setReposCount] = useState<number | null>(null);
+  const [awsConnected, setAwsConnected] = useState<boolean | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (authLoading || !accessToken) return;
+    setLoading(true);
+    setError(null);
+
+    const since = new Date();
+    since.setDate(since.getDate() - RANGE_DAYS);
+    const fromIso = since.toISOString();
+
+    Promise.all([
+      api.attributions.spendSummary("14d").catch((): SpendSummaryData | null => null),
+      api.costs.overview(selectedRepo ?? "", `${RANGE_DAYS}d`).catch((): ServiceCostSummary[] => []),
+      api.attributions.list({ from: fromIso, limit: 500 }).catch((): AttributionRow[] => []),
+      api.repos.list().then((r) => r.length).catch(() => 0),
+      api.aws.status().then((s) => s.connected).catch(() => null),
+    ]).then(([sp, cs, attrs, rc, aws]) => {
+      setSpend(sp);
+      setServices(cs);
+      setAttributions(attrs);
+      setReposCount(rc);
+      setAwsConnected(aws);
+      setLoading(false);
+    }).catch((e) => {
+      setError(String(e));
+      setLoading(false);
+    });
+  }, [authLoading, accessToken, selectedRepo]);
+
+  const commits = useMemo(() => aggregateCommits(attributions), [attributions]);
+  const timeline = useMemo(() => buildTimeline(services, RANGE_DAYS), [services]);
+
+  if (authLoading || loading) return <DashboardSkeleton />;
+  if (reposCount === 0) return <NoRepos />;
+  if (awsConnected === false) return <NoAws />;
+  if (error) return <ErrorView error={error} />;
+
+  const total = spend?.total_usd ?? 0;
+  const pct = spend?.pct_change ?? 0;
+  const buckets = spend?.bucket_breakdown ?? { A: 0, B: 0, C: 0, ambiguous: 0 };
+  const topCommit = commits[0];
+
+  return (
+    <div className="px-6 md:px-10 py-8 max-w-[1400px] mx-auto space-y-6">
+      <div className="animate-fade-in-up stagger-1">
+        <div className="flex items-center gap-2 mb-1.5">
+          <span className="h-px w-6 bg-gradient-to-r from-primary to-accent-secondary" />
+          <span className="text-[10px] text-primary uppercase tracking-[0.2em] font-mono font-medium">
+            {selectedRepo ?? "All repos"}
+          </span>
         </div>
+        <h1 className="text-3xl font-bold text-foreground tracking-tight">Cost attribution</h1>
+        <p className="text-sm text-muted-foreground mt-1 font-mono">
+          {RANGE_DAYS}-day window · what your commits drove
+        </p>
       </div>
-    );
-  }
 
-  const copy = {
-    "no-repos": {
-      icon: <GitBranch className="h-4 w-4 text-primary" />,
-      title: "No repos connected",
-      body: "Connect a GitHub repository to get started.",
-      cta: { label: "Connect a repo", href: "/repos" },
-    },
-    "no-aws": {
-      icon: <DatabaseZap className="h-4 w-4 text-primary" />,
-      title: "AWS account not connected",
-      body: "Connect your AWS account to see real cost data. (Coming soon — requires the CloudFormation onboarding flow scheduled for Sprint 2.)",
-      cta: null,
-    },
-    "no-data": {
-      icon: <DatabaseZap className="h-4 w-4 text-primary" />,
-      title: "No spend recorded yet",
-      body: "No spend recorded yet for this period. Real data appears here within 24 hours of your first AWS Cost Allocation Tag activation.",
-      cta: null,
-    },
-  }[scenario];
+      <Hero
+        total={total}
+        pct={pct}
+        topCommit={topCommit}
+        infraSpend={buckets.A ?? 0}
+        baselineSpend={buckets.C ?? 0}
+      />
 
-  return (
-    <div className="bg-card rounded-[var(--radius)] border border-border p-10 animate-fade-in-up stagger-5 relative overflow-hidden">
-      <div className="absolute top-0 left-0 w-full h-px bg-gradient-to-r from-primary/50 via-accent-secondary/15 to-transparent" />
-      <div className="max-w-xl">
-        <div className="flex items-center gap-2 mb-3">
-          <div className="h-9 w-9 bg-primary/10 border border-primary/20 rounded-[var(--radius-sm)] flex items-center justify-center">
-            {copy.icon}
+      <p className="text-[11px] text-muted-foreground font-mono leading-relaxed -mt-2">
+        <span className="text-foreground/70">Attributable spend</span> tracks the{" "}
+        <em className="not-italic text-primary">delta</em> tied to your commits + organic drift.
+        Below: total AWS billing per service. Most untagged spend lives in shared infra (RDS, VPC,
+        ECS cluster) — those roll up under <em className="not-italic">untagged</em> rather than a
+        service.
+      </p>
+
+      <KpiStrip
+        infra={buckets.A ?? 0}
+        usage={buckets.B ?? 0}
+        baseline={buckets.C ?? 0}
+        attributedCommits={commits.length}
+      />
+
+      <Section title="Total AWS spend over time" subtitle={`Per-service · last ${RANGE_DAYS} days · raw billing`}>
+        {services.length === 0 ? (
+          <EmptyChart message="No tagged service costs yet — Lambda + S3 with optimis:service tags will populate within 24h of next CUR cycle." />
+        ) : (
+          <div className="h-72">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={timeline} margin={{ top: 10, right: 8, left: -8, bottom: 0 }}>
+                <defs>
+                  {services.map((s, i) => (
+                    <linearGradient key={s.service_id} id={`gr${i}`} x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor={PALETTE[i % PALETTE.length]} stopOpacity={0.55} />
+                      <stop offset="100%" stopColor={PALETTE[i % PALETTE.length]} stopOpacity={0.04} />
+                    </linearGradient>
+                  ))}
+                </defs>
+                <CartesianGrid stroke="#2b2b2f" strokeDasharray="3 3" vertical={false} />
+                <XAxis dataKey="date" stroke="#6e7681" fontSize={11} tickLine={false} axisLine={false} />
+                <YAxis
+                  stroke="#6e7681"
+                  fontSize={11}
+                  tickLine={false}
+                  axisLine={false}
+                  tickFormatter={(v) => fmtMoney(v as number, 2)}
+                  width={64}
+                />
+                <Tooltip content={<ChartTooltip />} cursor={{ stroke: "#22c55e", strokeOpacity: 0.3 }} />
+                {services.map((s, i) => (
+                  <Area
+                    key={s.service_id}
+                    type="monotone"
+                    dataKey={s.service_id}
+                    stackId="1"
+                    stroke={PALETTE[i % PALETTE.length]}
+                    strokeWidth={1.5}
+                    fill={`url(#gr${i})`}
+                  />
+                ))}
+              </AreaChart>
+            </ResponsiveContainer>
           </div>
-          <p className="text-sm font-semibold text-foreground">{copy.title}</p>
-        </div>
-        <p className="text-sm text-muted-foreground leading-6 mb-5">{copy.body}</p>
-        {copy.cta && (
-          <Link
-            href={copy.cta.href}
-            className="inline-flex items-center gap-2 px-5 py-2.5 bg-primary text-primary-foreground rounded-[var(--radius-sm)] text-sm font-medium hover:shadow-[0_0_20px_rgba(34,197,94,0.3)] transition-all"
-          >
-            <DatabaseZap className="h-4 w-4" />
-            {copy.cta.label}
-          </Link>
         )}
+      </Section>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <Section
+          title="Commits driving cost"
+          subtitle={`${commits.length} attributed in last ${RANGE_DAYS} days`}
+          className="lg:col-span-2"
+          dense
+        >
+          {commits.length === 0 ? (
+            <EmptyChart message="No commit-attributed cost yet. New deploys with optimis:commit_sha tags appear here." />
+          ) : (
+            <div>
+              {commits.map((c) => <CommitRow key={c.sha} c={c} />)}
+            </div>
+          )}
+        </Section>
+
+        <div className="space-y-5">
+          <Section
+            title="Your services"
+            subtitle={`${RANGE_DAYS}d total · tagged via optimis:service`}
+          >
+            {(() => {
+              const userServices = services.filter((s) => !isAwsServiceCode(s.service_id));
+              if (userServices.length === 0) {
+                return (
+                  <div className="text-xs text-muted-foreground font-mono leading-relaxed">
+                    No services tagged in CUR yet. Lambda/S3 with{" "}
+                    <code className="text-foreground/80">optimis:service</code> tags appear here once
+                    AWS publishes them.
+                  </div>
+                );
+              }
+              return (
+                <div className="space-y-1">
+                  {userServices.map((s, i) => (
+                    <ServiceRow key={s.service_id} s={s} color={PALETTE[i % PALETTE.length]} />
+                  ))}
+                </div>
+              );
+            })()}
+          </Section>
+
+          <Section
+            title="Untagged AWS spend"
+            subtitle={`${RANGE_DAYS}d total · shared infra (no service tag)`}
+          >
+            {(() => {
+              const awsCodes = services.filter((s) => isAwsServiceCode(s.service_id));
+              if (awsCodes.length === 0) {
+                return <div className="text-xs text-muted-foreground font-mono">None.</div>;
+              }
+              return (
+                <div className="space-y-1">
+                  {awsCodes.map((s, i) => (
+                    <ServiceRow
+                      key={s.service_id}
+                      s={s}
+                      color="#6e7681"
+                      label={prettyAwsCode(s.service_id)}
+                    />
+                  ))}
+                </div>
+              );
+            })()}
+          </Section>
+        </div>
       </div>
     </div>
   );
 }
 
-export default function CostOverviewPage() {
+function Hero({
+  total, pct, topCommit, infraSpend, baselineSpend,
+}: {
+  total: number; pct: number; topCommit?: CommitImpact;
+  infraSpend: number; baselineSpend: number;
+}) {
   return (
-    <Suspense fallback={<div className="p-8 text-muted-foreground text-sm font-mono animate-pulse">Loading analysis...</div>}>
-      <CostOverviewPageContent />
-    </Suspense>
+    <div className="bg-card rounded-[var(--radius)] border border-border overflow-hidden relative animate-fade-in-up stagger-2">
+      <div className="absolute top-0 left-0 w-full h-px bg-gradient-to-r from-primary/60 via-accent-secondary/20 to-transparent" />
+      <div className="grid grid-cols-1 lg:grid-cols-5 gap-0">
+        <div className="lg:col-span-3 p-7 border-b lg:border-b-0 lg:border-r border-border">
+          <p className="text-[10px] text-muted-foreground font-mono uppercase tracking-widest mb-2">
+            Attributable spend · {RANGE_DAYS}d
+          </p>
+          <div className="flex items-baseline gap-3 flex-wrap">
+            <span className="text-5xl font-extrabold text-primary glow-text font-mono tabular-nums">
+              {fmtMoney(total, 2)}
+            </span>
+            <TrendBadge pct={pct} />
+          </div>
+          <p className="text-xs text-muted-foreground font-mono mt-2">
+            <span className="text-foreground/80">{fmtMoney(infraSpend, 2)}</span> from infra changes ·{" "}
+            <span className="text-foreground/80">{fmtMoney(baselineSpend, 2)}</span> baseline drift
+          </p>
+        </div>
+        <div className="lg:col-span-2 p-7">
+          <p className="text-[10px] text-muted-foreground font-mono uppercase tracking-widest mb-2">
+            Largest impact commit
+          </p>
+          {topCommit ? (
+            <Link href={`/commits/${topCommit.sha}`} className="group block">
+              <div className="flex items-center gap-2 mb-1">
+                <code className="text-[11px] font-mono text-primary">{topCommit.sha.slice(0, 8)}</code>
+                <ArrowUpRight className="h-3 w-3 text-muted-foreground group-hover:text-primary transition-colors" />
+              </div>
+              <p className="text-sm text-foreground line-clamp-2 leading-snug group-hover:text-primary transition-colors">
+                {topCommit.message ?? "—"}
+              </p>
+              <div className="flex items-center gap-2 mt-2">
+                <span className="text-base font-mono font-semibold text-foreground tabular-nums">
+                  {topCommit.total_delta_usd > 0 ? "+" : ""}{fmtMoney(topCommit.total_delta_usd, 4)}
+                </span>
+                <span className="text-[10px] text-muted-foreground font-mono uppercase tracking-wider">
+                  {BUCKET_LABEL[topCommit.bucket] ?? topCommit.bucket} · {topCommit.confidence}
+                </span>
+              </div>
+            </Link>
+          ) : (
+            <p className="text-sm text-muted-foreground font-mono">
+              No attributed commits in this window yet.
+            </p>
+          )}
+        </div>
+      </div>
+    </div>
   );
 }
 
-function CostOverviewPageContent() {
-  const searchParams = useSearchParams();
-  const { loading: authLoading, accessToken } = useAuth();
-  const selectedRepo = searchParams.get("repo");
-  const [summaries, setSummaries] = useState<ServiceCostSummary[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [emptyScenario, setEmptyScenario] = useState<EmptyScenario | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [latestFailed, setLatestFailed] = useState<PREstimate | null>(null);
-
-  async function load() {
-    if (!accessToken) {
-      setSummaries([]);
-      setLoading(false);
-      return;
-    }
-    if (!selectedRepo) {
-      setSummaries([]);
-      setLoading(false);
-      return;
-    }
-
-    setSummaries([]);
-    setError(null);
-    setEmptyScenario(null);
-    setLoading(true);
-
-    try {
-      const [nextSummaries, reposResult, awsResult] = await Promise.all([
-        api.costs.overview(selectedRepo, "30d"),
-        api.repos.list(),
-        api.aws.status(),
-      ]);
-
-      if (nextSummaries.length > 0) {
-        nextSummaries.sort((a, b) => b.total_usd - a.total_usd);
-        setSummaries(nextSummaries);
-        setEmptyScenario(null);
-      } else if (reposResult.length === 0) {
-        setEmptyScenario("no-repos");
-      } else if (!awsResult.connected) {
-        setEmptyScenario("no-aws");
-      } else {
-        setEmptyScenario("no-data");
-      }
-    } catch (e) {
-      setError((e as Error).message);
-      setEmptyScenario("error");
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  useEffect(() => {
-    if (authLoading) return;
-    setSummaries([]);
-    setError(null);
-    setEmptyScenario(null);
-    void load();
-  }, [authLoading, accessToken, selectedRepo]);
-
-  useEffect(() => {
-    if (authLoading || !accessToken || !selectedRepo) {
-      setLatestFailed(null);
-      return;
-    }
-    let cancelled = false;
-    const fetchFailed = async () => {
-      try {
-        const rows = await api.estimates.list(selectedRepo);
-        if (cancelled) return;
-        const failed = rows.find((r) => r.gate_status === "fail") ?? null;
-        setLatestFailed(failed);
-      } catch {
-        /* ignore — widget is non-critical */
-      }
-    };
-    void fetchFailed();
-    const id = setInterval(() => {
-      if (document.visibilityState === "visible") void fetchFailed();
-    }, 30_000);
-    return () => {
-      cancelled = true;
-      clearInterval(id);
-    };
-  }, [authLoading, accessToken, selectedRepo]);
-
-  const total = summaries.reduce((sum, row) => sum + row.total_usd, 0);
-  const alerts = summaries.filter((summary) => summary.pct_change > 10).length;
-
+function KpiStrip({
+  infra, usage, baseline, attributedCommits,
+}: { infra: number; usage: number; baseline: number; attributedCommits: number }) {
+  const items = [
+    { label: "Infra changes", value: fmtMoney(infra, 2), icon: <Layers className="h-3.5 w-3.5 text-primary" />, tone: "primary" },
+    { label: "Service usage", value: fmtMoney(usage, 2), icon: <Server className="h-3.5 w-3.5 text-accent-secondary" />, tone: "accent" },
+    { label: "Baseline drift", value: fmtMoney(baseline, 2), icon: <Activity className="h-3.5 w-3.5 text-muted-foreground" />, tone: "muted" },
+    { label: "Commits w/ cost", value: String(attributedCommits), icon: <GitCommit className="h-3.5 w-3.5 text-foreground" />, tone: "default" },
+  ];
   return (
-    <div className="p-8 max-w-[1400px]">
-      <div className="mb-8 animate-fade-in-up stagger-1">
-        <div className="flex items-center gap-2 mb-1">
-          <span className="h-px w-6 bg-gradient-to-r from-primary to-accent-secondary" />
-          <span className="text-[10px] text-primary uppercase tracking-[0.2em] font-mono font-medium">Dashboard</span>
+    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 animate-fade-in-up stagger-3">
+      {items.map((k, i) => (
+        <div key={i} className="bg-card rounded-[var(--radius)] border border-border px-4 py-3.5 card-glow">
+          <div className="flex items-center justify-between mb-1">
+            <span className="text-[10px] text-muted-foreground font-mono uppercase tracking-widest">{k.label}</span>
+            {k.icon}
+          </div>
+          <p className="text-xl font-mono font-semibold text-foreground tabular-nums">{k.value}</p>
         </div>
-        <h1 className="text-3xl font-bold text-foreground tracking-tight">Cost Overview</h1>
-        <p className="text-sm text-muted-foreground mt-1 font-mono">Last 30 days · All services</p>
+      ))}
+    </div>
+  );
+}
+
+function TrendBadge({ pct }: { pct: number }) {
+  if (Math.abs(pct) < 1) {
+    return (
+      <span className="inline-flex items-center gap-1 text-muted-foreground text-xs font-mono">
+        flat
+      </span>
+    );
+  }
+  if (pct > 0) {
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[var(--radius-sm)] bg-red-400/10 border border-red-400/20 text-red-400 text-xs font-mono">
+        <TrendingUp className="h-3 w-3" /> +{pct.toFixed(1)}%
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[var(--radius-sm)] bg-primary/10 border border-primary/20 text-primary text-xs font-mono">
+      <TrendingDown className="h-3 w-3" /> {pct.toFixed(1)}%
+    </span>
+  );
+}
+
+function Section({
+  title, subtitle, children, className = "", dense = false,
+}: {
+  title: string; subtitle?: string; children: React.ReactNode; className?: string; dense?: boolean;
+}) {
+  return (
+    <section className={`bg-card rounded-[var(--radius)] border border-border overflow-hidden animate-fade-in-up stagger-4 ${className}`}>
+      <div className="h-px bg-gradient-to-r from-primary/40 via-accent-secondary/10 to-transparent" />
+      <div className="px-5 py-3 border-b border-border flex items-center justify-between">
+        <div>
+          <p className="text-sm font-medium text-foreground">{title}</p>
+          {subtitle && <p className="text-[11px] text-muted-foreground font-mono mt-0.5">{subtitle}</p>}
+        </div>
       </div>
+      <div className={dense ? "" : "p-5"}>{children}</div>
+    </section>
+  );
+}
 
-      {latestFailed && (
+function ServiceRow({ s, color, label }: { s: ServiceCostSummary; color: string; label?: string }) {
+  return (
+    <div className="flex items-center gap-3 px-2 py-2 rounded-[var(--radius-sm)] hover:bg-muted/40 transition-colors">
+      <div className="h-2 w-2 rounded-full shrink-0" style={{ backgroundColor: color }} />
+      <div className="flex-1 min-w-0">
+        <p className="text-xs font-mono text-foreground truncate">{label ?? s.service_id}</p>
+      </div>
+      <span className="text-xs font-mono text-foreground tabular-nums">{fmtMoney(s.total_usd, 4)}</span>
+    </div>
+  );
+}
+
+function prettyAwsCode(code: string): string {
+  return code
+    .replace(/^Amazon/, "")
+    .replace(/^AWS/, "")
+    .replace(/^aws/, "")
+    .replace(/([a-z])([A-Z])/g, "$1 $2");
+}
+
+function CommitRow({ c }: { c: CommitImpact }) {
+  return (
+    <Link href={`/commits/${c.sha}`} className="block group">
+      <div className="grid grid-cols-12 gap-4 px-5 py-3.5 border-b border-border last:border-b-0 row-hover transition-colors">
+        <div className="col-span-7 min-w-0">
+          <div className="flex items-center gap-2 mb-1">
+            <GitCommit className="h-3.5 w-3.5 text-muted-foreground shrink-0 group-hover:text-primary transition-colors" />
+            <code className="text-[11px] font-mono text-muted-foreground">{c.sha.slice(0, 8)}</code>
+            {c.pr_number != null && (
+              <span className="text-[10px] font-mono text-primary px-1.5 py-px rounded-[var(--radius-sm)] bg-primary/10">#{c.pr_number}</span>
+            )}
+          </div>
+          <p className="text-sm text-foreground truncate group-hover:text-primary transition-colors">{c.message ?? "—"}</p>
+          <p className="text-[11px] text-muted-foreground font-mono mt-0.5">
+            {c.author ?? "unknown"} · {fmtRelative(c.earliest)} · {c.resource_count} resource{c.resource_count !== 1 ? "s" : ""}
+          </p>
+        </div>
+        <div className="col-span-3 flex flex-col items-start justify-center">
+          <span className="text-[10px] text-muted-foreground font-mono uppercase tracking-wider">
+            {BUCKET_LABEL[c.bucket] ?? c.bucket}
+          </span>
+          <span
+            className={`text-[10px] font-mono uppercase tracking-wider ${
+              c.confidence === "HIGH" ? "text-primary" :
+              c.confidence === "MEDIUM" ? "text-warning" :
+              "text-muted-foreground"
+            }`}
+          >
+            {c.confidence}
+          </span>
+        </div>
+        <div className="col-span-2 flex items-center justify-end">
+          <span
+            className={`text-base font-mono font-semibold tabular-nums ${
+              c.total_delta_usd > 0 ? "text-foreground" :
+              c.total_delta_usd < 0 ? "text-primary" : "text-muted-foreground"
+            }`}
+          >
+            {c.total_delta_usd > 0 ? "+" : ""}{fmtMoney(c.total_delta_usd, 4)}
+          </span>
+        </div>
+      </div>
+    </Link>
+  );
+}
+
+function ChartTooltip({
+  active, payload, label,
+}: { active?: boolean; payload?: Array<{ name: string; value: number; color: string }>; label?: string }) {
+  if (!active || !payload || payload.length === 0) return null;
+  const total = payload.reduce((s, p) => s + (p.value ?? 0), 0);
+  return (
+    <div className="bg-card border border-border rounded-[var(--radius-sm)] px-3 py-2 shadow-lg backdrop-blur-sm">
+      <p className="text-[10px] font-mono text-muted-foreground uppercase tracking-wider mb-1">{label}</p>
+      <p className="text-base font-mono text-primary mb-2 tabular-nums">{fmtMoney(total, 4)}</p>
+      <div className="space-y-0.5 min-w-[180px]">
+        {payload
+          .filter((p) => p.value > 0)
+          .sort((a, b) => b.value - a.value)
+          .map((p) => (
+            <div key={p.name} className="flex items-center gap-2 text-[11px] font-mono">
+              <span className="h-2 w-2 rounded-full shrink-0" style={{ backgroundColor: p.color }} />
+              <span className="text-muted-foreground truncate">{p.name}</span>
+              <span className="ml-auto text-foreground tabular-nums">{fmtMoney(p.value, 4)}</span>
+            </div>
+          ))}
+      </div>
+    </div>
+  );
+}
+
+function EmptyChart({ message }: { message: string }) {
+  return (
+    <div className="h-48 flex items-center justify-center px-6">
+      <div className="text-center max-w-md">
+        <Database className="h-5 w-5 text-muted-foreground mx-auto mb-2 opacity-60" />
+        <p className="text-xs text-muted-foreground font-mono leading-relaxed">{message}</p>
+      </div>
+    </div>
+  );
+}
+
+function DashboardSkeleton() {
+  return (
+    <div className="px-6 md:px-10 py-8 max-w-[1400px] mx-auto space-y-6">
+      <div className="space-y-2 animate-pulse">
+        <div className="h-3 w-32 bg-muted rounded" />
+        <div className="h-9 w-72 bg-muted rounded" />
+      </div>
+      <div className="h-32 bg-card rounded-[var(--radius)] border border-border animate-pulse" />
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="h-20 bg-card rounded-[var(--radius)] border border-border animate-pulse" />
+        ))}
+      </div>
+      <div className="h-80 bg-card rounded-[var(--radius)] border border-border animate-pulse" />
+    </div>
+  );
+}
+
+function NoRepos() {
+  return (
+    <div className="px-6 md:px-10 py-16 max-w-2xl mx-auto">
+      <div className="bg-card rounded-[var(--radius)] border border-border p-10 relative overflow-hidden animate-fade-in-up">
+        <div className="absolute top-0 left-0 w-full h-px bg-gradient-to-r from-primary/50 via-accent-secondary/15 to-transparent" />
+        <div className="h-10 w-10 bg-primary/10 border border-primary/20 rounded-[var(--radius-sm)] flex items-center justify-center mb-4">
+          <GitBranch className="h-5 w-5 text-primary" />
+        </div>
+        <h2 className="text-xl font-semibold text-foreground mb-2">Connect a GitHub repo to start</h2>
+        <p className="text-sm text-muted-foreground leading-6 mb-5">
+          Optimis attributes AWS spend back to the commits that caused it. Connect a repo to see real
+          cost impact next to every commit you ship.
+        </p>
         <Link
-          href={`/estimates?repo=${encodeURIComponent(selectedRepo ?? "")}`}
-          className="group block mb-6 rounded-[var(--radius)] border border-destructive/30 bg-destructive/5 p-4 hover:bg-destructive/10 hover:shadow-[0_0_24px_rgba(239,68,68,0.2)] transition-all animate-fade-in-up relative overflow-hidden"
+          href="/repos"
+          className="inline-flex items-center gap-2 px-5 py-2.5 bg-primary text-primary-foreground rounded-[var(--radius-sm)] text-sm font-medium hover:shadow-[0_0_20px_rgba(34,197,94,0.3)] transition-all"
         >
-          <div className="absolute top-0 left-0 w-full h-px bg-gradient-to-r from-destructive/70 via-destructive/20 to-transparent" />
-          <div className="flex items-center gap-4">
-            <div className="h-10 w-10 bg-destructive/10 border border-destructive/30 rounded-[var(--radius-sm)] flex items-center justify-center shrink-0">
-              <XCircle className="h-5 w-5 text-red-400" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2 mb-0.5">
-                <span className="h-1.5 w-1.5 bg-red-400 rounded-full animate-pulse" />
-                <span className="text-[10px] text-red-400 uppercase tracking-[0.2em] font-mono font-medium">
-                  Live · Cost Gate Failed
-                </span>
-              </div>
-              <p className="text-sm font-semibold text-foreground truncate">
-                {latestFailed.pr_title ?? `PR #${latestFailed.pr_number}`}
-                {latestFailed.total_delta_usd != null && (
-                  <span className="ml-2 text-red-400 font-mono">
-                    +{fmt$(latestFailed.total_delta_usd, 0)}/mo
-                  </span>
-                )}
-              </p>
-              <p className="text-[11px] text-muted-foreground font-mono mt-0.5 truncate">
-                {latestFailed.repo} · #{latestFailed.pr_number} · {fmtDate(latestFailed.estimated_at)}
-              </p>
-            </div>
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-primary/10 border border-primary/30 text-primary rounded-[var(--radius-sm)] text-[10px] font-mono uppercase tracking-wider font-medium group-hover:bg-primary/15 shrink-0">
-              <Zap className="h-3 w-3" /> Optimize <ArrowRight className="h-3 w-3" />
-            </span>
-          </div>
+          <GitBranch className="h-4 w-4" /> Connect repo
         </Link>
-      )}
+      </div>
+    </div>
+  );
+}
 
-      {!selectedRepo && !authLoading ? (
-        <div className="text-muted-foreground text-sm font-mono">Select a repo to view dashboard analysis.</div>
-      ) : authLoading || loading ? (
-        <div className="text-muted-foreground text-sm font-mono animate-pulse">Loading analysis...</div>
-      ) : summaries.length === 0 ? (
-        <EmptyState
-          scenario={emptyScenario ?? "no-data"}
-          error={error}
-          onRetry={emptyScenario === "error" ? () => void load() : undefined}
-        />
-      ) : (
-        <>
-          <div className="grid grid-cols-3 gap-4 mb-8">
-            <div className="bg-card rounded-[var(--radius)] border border-border p-5 card-glow animate-fade-in-up stagger-2 relative overflow-hidden">
-              <div className="absolute top-0 left-0 w-full h-px bg-gradient-to-r from-primary/60 via-accent-secondary/20 to-transparent" />
-              <div className="flex items-center justify-between mb-3">
-                <p className="text-[10px] text-muted-foreground font-mono uppercase tracking-widest">Total Spend</p>
-                <div className="h-7 w-7 bg-primary/10 border border-primary/20 rounded-[var(--radius-sm)] flex items-center justify-center">
-                  <DollarSign className="h-3.5 w-3.5 text-primary" />
-                </div>
-              </div>
-              <p className="text-3xl font-extrabold text-primary glow-text font-mono">{fmt$(total)}</p>
-              <p className="text-[11px] text-muted-foreground mt-1 font-mono">30-day period</p>
-            </div>
+function NoAws() {
+  return (
+    <div className="px-6 md:px-10 py-16 max-w-2xl mx-auto">
+      <div className="bg-card rounded-[var(--radius)] border border-border p-10 relative overflow-hidden animate-fade-in-up">
+        <div className="absolute top-0 left-0 w-full h-px bg-gradient-to-r from-warning/50 via-warning/10 to-transparent" />
+        <div className="h-10 w-10 bg-warning/10 border border-warning/30 rounded-[var(--radius-sm)] flex items-center justify-center mb-4">
+          <Server className="h-5 w-5 text-warning" />
+        </div>
+        <h2 className="text-xl font-semibold text-foreground mb-2">AWS account not connected</h2>
+        <p className="text-sm text-muted-foreground leading-6">
+          Optimis reads AWS Cost &amp; Usage Reports directly. Once your AWS account is connected, real
+          cost data appears here within 24 hours.
+        </p>
+      </div>
+    </div>
+  );
+}
 
-            <div className="bg-card rounded-[var(--radius)] border border-border p-5 card-glow animate-fade-in-up stagger-3 relative overflow-hidden">
-              <div className="absolute top-0 left-0 w-full h-px bg-gradient-to-r from-primary/30 via-transparent to-transparent" />
-              <div className="flex items-center justify-between mb-3">
-                <p className="text-[10px] text-muted-foreground font-mono uppercase tracking-widest">Services</p>
-                <div className="h-7 w-7 bg-primary/10 border border-primary/20 rounded-[var(--radius-sm)] flex items-center justify-center">
-                  <Server className="h-3.5 w-3.5 text-primary" />
-                </div>
-              </div>
-              <p className="text-3xl font-extrabold text-foreground">{summaries.length}</p>
-              <p className="text-[11px] text-muted-foreground mt-1 font-mono">tracked</p>
-            </div>
-
-            <div className="bg-card rounded-[var(--radius)] border border-border p-5 card-glow animate-fade-in-up stagger-4 relative overflow-hidden">
-              <div className="absolute top-0 left-0 w-full h-px bg-gradient-to-r from-destructive/40 via-transparent to-transparent" />
-              <div className="flex items-center justify-between mb-3">
-                <p className="text-[10px] text-muted-foreground font-mono uppercase tracking-widest">Cost Alerts</p>
-                <div className="h-7 w-7 bg-destructive/10 border border-destructive/20 rounded-[var(--radius-sm)] flex items-center justify-center">
-                  <AlertTriangle className="h-3.5 w-3.5 text-destructive" />
-                </div>
-              </div>
-              <p className="text-3xl font-extrabold text-red-400">{alerts}</p>
-              <p className="text-[11px] text-muted-foreground mt-1 font-mono">&gt;10% increase</p>
-            </div>
+function ErrorView({ error }: { error: string }) {
+  return (
+    <div className="px-6 md:px-10 py-16 max-w-2xl mx-auto">
+      <div className="bg-destructive/5 border border-destructive/20 rounded-[var(--radius)] p-6 animate-fade-in-up">
+        <div className="flex items-start gap-3">
+          <AlertCircle className="h-5 w-5 text-red-400 shrink-0 mt-0.5" />
+          <div>
+            <p className="text-sm font-semibold text-foreground mb-1">Failed to load</p>
+            <p className="text-xs text-red-400 font-mono break-all">{error}</p>
           </div>
-
-          <div className="bg-card rounded-[var(--radius)] border border-border overflow-hidden animate-fade-in-up stagger-5 relative">
-            <div className="h-px bg-gradient-to-r from-primary/50 via-accent-secondary/15 to-transparent" />
-            <div className="px-6 py-3 border-b border-border bg-muted/50 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="h-1.5 w-1.5 bg-primary rounded-full" />
-                <span className="text-[10px] text-muted-foreground font-mono uppercase tracking-widest">Service Breakdown</span>
-              </div>
-              <span className="text-[10px] text-muted-foreground font-mono">{summaries.length} services</span>
-            </div>
-
-            <table className="w-full">
-              <thead>
-                <tr className="border-b border-border">
-                  <th className="px-6 py-3 text-left text-[10px] font-mono font-medium text-muted-foreground uppercase tracking-widest">Service</th>
-                  <th className="px-6 py-3 text-right text-[10px] font-mono font-medium text-muted-foreground uppercase tracking-widest">30d Spend</th>
-                  <th className="px-6 py-3 text-right text-[10px] font-mono font-medium text-muted-foreground uppercase tracking-widest">vs Prior</th>
-                  <th className="px-6 py-3 text-left text-[10px] font-mono font-medium text-muted-foreground uppercase tracking-widest">Trend</th>
-                  <th className="px-6 py-3"></th>
-                </tr>
-              </thead>
-              <tbody>
-                {summaries.map((summary, index) => (
-                  <ServiceRow key={summary.service_id} s={summary} idx={index} selectedRepo={selectedRepo} />
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </>
-      )}
+        </div>
+      </div>
     </div>
   );
 }

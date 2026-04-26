@@ -5,12 +5,19 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-export function fmt$( n: number, decimals = 0) {
+export function fmt$(n: number, decimals?: number) {
+  const auto =
+    Math.abs(n) >= 1000 ? 0 :
+    Math.abs(n) >= 100  ? 2 :
+    Math.abs(n) >= 1    ? 2 :
+    Math.abs(n) >= 0.01 ? 4 :
+    n === 0             ? 0 : 6;
+  const d = decimals ?? auto;
   return new Intl.NumberFormat("en-US", {
     style: "currency",
     currency: "USD",
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
+    minimumFractionDigits: d,
+    maximumFractionDigits: d,
   }).format(n);
 }
 

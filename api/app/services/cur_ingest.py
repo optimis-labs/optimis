@@ -270,6 +270,7 @@ def _materialize(con: duckdb.DuckDBPyConnection, sql: str,
             (region, resource_id, hour, usage_type, service_code, cost_usd,
              usage_qty, commit_sha, service_tag, split_cost_usd,
              split_resource_id) = r
+            inferred = service_tag or _infer_service_tag(resource_id, service_code)
             out.append({
                 "account_id": account["aws_account_id"],
                 "region": region or "global",
@@ -280,7 +281,7 @@ def _materialize(con: duckdb.DuckDBPyConnection, sql: str,
                 "cost_usd": round(float(cost_usd or 0.0), 6),
                 "usage_qty": float(usage_qty) if usage_qty is not None else None,
                 "commit_sha": commit_sha,
-                "service_tag": service_tag,
+                "service_tag": inferred,
                 "split_cost_usd": (
                     round(float(split_cost_usd), 6)
                     if split_cost_usd is not None else None
@@ -293,6 +294,54 @@ def _materialize(con: duckdb.DuckDBPyConnection, sql: str,
 # ---------------------------------------------------------------------------
 # Rollup to cost_records
 # ---------------------------------------------------------------------------
+
+_INFERENCE_PATTERNS: list[tuple[str, str]] = [
+    # Acme-demo Lambda function names → service tag
+    (r"ProductsFn", "product-catalog"),
+    (r"OrdersFn", "order-service"),
+    (r"InventoryFn", "inventory-service"),
+    (r"DbInitFn", "database-shared"),
+    (r"AWS679f53fac002430cb0da5b7982bd2287", "cdk-internal"),
+    # ECS resources
+    (r"HealthCheck", "health-check"),
+    (r"CatalogWorker", "catalog-worker"),
+    (r"InventoryReconciler", "inventory-reconciler"),
+    # Generic AWS / infra labels
+    (r"^cdk-hnb659fds-assets-", "bootstrap"),
+    (r"acme-store-cur", "cost-pipeline"),
+    (r":secret:.*Db.*Secret", "database-shared"),
+    (r":secret:", "secrets-shared"),
+    (r":db:.*acmestore", "database-shared"),
+    (r":vpc-", "network-shared"),
+    (r":subnet-", "network-shared"),
+    (r":sg-", "network-shared"),
+    (r":natgateway/", "network-shared"),
+    (r":vpc-endpoint", "network-shared"),
+    (r":route-table/", "network-shared"),
+    (r":api/.+:apigateway", "api-gateway-shared"),
+    (r"execute-api", "api-gateway-shared"),
+    (r":log-group:/aws/lambda/.*ProductsFn", "product-catalog"),
+    (r":log-group:/aws/lambda/.*OrdersFn", "order-service"),
+    (r":log-group:/aws/lambda/.*InventoryFn", "inventory-service"),
+    (r":log-group:/aws/ecs/.*health-check", "health-check"),
+    (r":log-group:/aws/ecs/.*catalog-worker", "catalog-worker"),
+    (r":log-group:/aws/ecs/.*inventory-reconciler", "inventory-reconciler"),
+    (r":key/", "kms-shared"),
+    (r":cluster/HealthCheckCluster", "ecs-cluster-shared"),
+]
+
+
+def _infer_service_tag(resource_id: str | None, service_code: str | None) -> str | None:
+    """Best-effort fallback: infer service_tag from resource_id naming when AWS
+    didn't include one in CUR. Pattern matched in order; first hit wins."""
+    if not resource_id:
+        return None
+    import re
+    for pat, tag in _INFERENCE_PATTERNS:
+        if re.search(pat, resource_id):
+            return tag
+    return None
+
 
 def _service_id_map(db: Client, org_id: str) -> dict[str, str]:
     """Map service_tag → services.id for the given org. Tag values must match
