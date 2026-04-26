@@ -10,6 +10,11 @@ without re-deriving anything.
 - **Cron 500 fixed** (`api/app/services/cur_ingest.py`): DuckDB extension dir
   pinned to `/tmp` so `INSTALL httpfs` works on Vercel containers.
   Verified: `POST /api/v1/ingest/cur/run` returns 200.
+- **Cron forwarder polish** (`web/app/cron/ingest-cur/route.ts`): dropped
+  dead POST handler (Vercel cron only sends GET), wrapped upstream fetch
+  in try/catch with structured 502 + console.error logging, and made
+  `NEXT_PUBLIC_API_URL` throw at module load in production if missing
+  instead of silently falling back to localhost.
 - **Attribution noise floor removed** (`api/app/services/attribution.py`):
   `MIN_DELTA_USD = 0.0`. Was 1.0 — every row was being filtered out.
 - **Auto-created services now stamp org_id** (`api/app/routes/ingest.py:165`).
