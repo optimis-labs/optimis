@@ -172,7 +172,7 @@ function CommitDetailPageContent({ params }: { params: Promise<{ sha: string }> 
     row[key] = (row[key] ?? 0) + t.cost_usd;
     seriesByHour.set(t.hour, row);
   }
-  const chartData = Array.from(seriesByHour.entries())
+  const allChartData = Array.from(seriesByHour.entries())
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([hour, row]) => ({
       hour,
@@ -180,6 +180,16 @@ function CommitDetailPageContent({ params }: { params: Promise<{ sha: string }> 
       label: new Date(hour).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit" }),
     }));
   const seriesKeys: string[] = [...topResources, ...(otherResources.size > 0 ? ["__other__"] : [])];
+  // Trim leading + trailing all-zero rows so the chart ends where billing ended
+  // (a resource destroyed mid-window leaves zeros after — those just dilute the visual).
+  const isAllZero = (row: Record<string, unknown>) =>
+    seriesKeys.every((k) => !(row[k] as number));
+  let chartStart = 0;
+  while (chartStart < allChartData.length && isAllZero(allChartData[chartStart])) chartStart++;
+  let chartEnd = allChartData.length;
+  while (chartEnd > chartStart && isAllZero(allChartData[chartEnd - 1])) chartEnd--;
+  const chartData = allChartData.slice(chartStart, chartEnd);
+  const trimmedTail = allChartData.length - chartEnd > 0;
   const seriesColor = (key: string, idx: number) =>
     key === "__other__" ? "#6e7681" : PALETTE[idx % PALETTE.length];
   const seriesLabel = (key: string) =>
@@ -269,9 +279,16 @@ function CommitDetailPageContent({ params }: { params: Promise<{ sha: string }> 
               Resource cost timeline · per-resource hourly billing
             </div>
             <p className="text-[11px] text-muted-foreground/80 font-mono mb-3 leading-relaxed">
-              AWS hourly cost for each resource this commit touched, stacked. Window is anchored
-              on the earliest attributed hour ({earliestHour ? new Date(earliestHour).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit" }) : "—"} → {latestHour ? new Date(latestHour).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit" }) : "—"}).
+              AWS hourly cost for each resource this commit touched, stacked. Window starts at the
+              earliest attributed hour ({earliestHour ? new Date(earliestHour).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit" }) : "—"} → {latestHour ? new Date(latestHour).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit" }) : "—"}).
               Colors match the &quot;cost contribution&quot; bar chart on the right.
+              {trimmedTail && (
+                <>
+                  {" "}
+                  <span className="text-warning">Cost drops to $0 because these resources were destroyed</span> —
+                  if you ran <code>cdk destroy</code> + later re-created, the new instances live under a different commit's attribution.
+                </>
+              )}
             </p>
             <div className="h-60">
               <ResponsiveContainer width="100%" height="100%">
@@ -279,8 +296,8 @@ function CommitDetailPageContent({ params }: { params: Promise<{ sha: string }> 
                   <defs>
                     {seriesKeys.map((key, idx) => (
                       <linearGradient key={key} id={`grad-${idx}`} x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor={seriesColor(key, idx)} stopOpacity={0.55} />
-                        <stop offset="100%" stopColor={seriesColor(key, idx)} stopOpacity={0.05} />
+                        <stop offset="0%" stopColor={seriesColor(key, idx)} stopOpacity={0.7} />
+                        <stop offset="100%" stopColor={seriesColor(key, idx)} stopOpacity={0.18} />
                       </linearGradient>
                     ))}
                   </defs>
