@@ -284,11 +284,17 @@ def attribution_detail(
     candidates = sorted({sha for r in attrs for sha in (r.get("plausible_candidates") or [])})
 
     # Timeline: resource_costs for the resources this commit touched,
-    # spanning 24h before and after the deploy.
+    # anchored on the earliest *attributed* hour rather than commit.deployed_at.
+    # This handles backfilled deploys where the commit's git timestamp differs
+    # from when the resources actually first billed.
     resource_ids = sorted({r["resource_id"] for r in attrs})
     timeline = []
-    if resource_ids and c.get("deployed_at"):
-        anchor = datetime.fromisoformat(c["deployed_at"].replace("Z", "+00:00"))
+    if resource_ids and attrs:
+        # attrs is sorted by hour above
+        earliest_attr_hour = attrs[0]["hour"]
+        if isinstance(earliest_attr_hour, str):
+            earliest_attr_hour = datetime.fromisoformat(earliest_attr_hour.replace("Z", "+00:00"))
+        anchor = earliest_attr_hour
         start = anchor - timedelta(hours=24)
         end = anchor + timedelta(hours=48)
         for rid in resource_ids:
