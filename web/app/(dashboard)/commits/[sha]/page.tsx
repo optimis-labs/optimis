@@ -42,9 +42,72 @@ const METHOD_EXPLAIN: Record<string, string> = {
 
 export default function CommitDetailPage({ params }: { params: Promise<{ sha: string }> }) {
   return (
-    <Suspense fallback={<div className="p-8 text-muted-foreground text-sm font-mono animate-pulse">Loading…</div>}>
+    <Suspense fallback={<CommitDetailSkeleton />}>
       <CommitDetailPageContent params={params} />
     </Suspense>
+  );
+}
+
+function CommitDetailSkeleton() {
+  return (
+    <div className="p-6 md:p-10 space-y-6 max-w-[1400px] mx-auto animate-pulse">
+      <div className="h-3 w-32 bg-muted rounded" />
+
+      {/* Header card */}
+      <div className="bg-card rounded-[var(--radius)] border border-border p-6">
+        <div className="flex items-start gap-3">
+          <div className="h-10 w-10 bg-muted rounded-[var(--radius-sm)] shrink-0" />
+          <div className="flex-1 min-w-0 space-y-2">
+            <div className="flex items-center gap-2">
+              <div className="h-5 w-2/3 bg-muted rounded" />
+              <div className="h-5 w-32 bg-muted rounded" />
+            </div>
+            <div className="h-3 w-1/2 bg-muted rounded" />
+          </div>
+          <div className="text-right shrink-0 space-y-2">
+            <div className="h-3 w-24 bg-muted rounded ml-auto" />
+            <div className="h-7 w-32 bg-muted rounded ml-auto" />
+            <div className="h-3 w-20 bg-muted rounded ml-auto" />
+          </div>
+        </div>
+        <div className="mt-4 pt-4 border-t border-border space-y-2">
+          <div className="h-3 w-16 bg-muted rounded" />
+          <div className="h-4 w-full bg-muted rounded" />
+        </div>
+      </div>
+
+      {/* Two-column charts */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div className="bg-card rounded-[var(--radius)] border border-border p-6 lg:col-span-2 space-y-4">
+          <div className="h-3 w-48 bg-muted rounded" />
+          <div className="h-3 w-2/3 bg-muted rounded" />
+          <div className="h-60 bg-muted/50 rounded" />
+        </div>
+        <div className="bg-card rounded-[var(--radius)] border border-border p-6 space-y-4">
+          <div className="h-3 w-48 bg-muted rounded" />
+          <div className="h-60 bg-muted/50 rounded" />
+        </div>
+      </div>
+
+      {/* Services breakdown */}
+      <div className="bg-card rounded-[var(--radius)] border border-border overflow-hidden">
+        <div className="px-5 py-3 border-b border-border space-y-2">
+          <div className="h-4 w-64 bg-muted rounded" />
+          <div className="h-3 w-48 bg-muted rounded" />
+        </div>
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="grid grid-cols-12 gap-4 px-5 py-3.5 border-b border-border last:border-b-0">
+            <div className="col-span-7 flex items-center gap-2">
+              <div className="h-2 w-2 bg-muted rounded-full" />
+              <div className="h-3 w-32 bg-muted rounded" />
+              <div className="h-3 w-24 bg-muted rounded" />
+            </div>
+            <div className="col-span-3 h-3 bg-muted rounded" />
+            <div className="col-span-2 h-4 bg-muted rounded" />
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -67,7 +130,7 @@ function CommitDetailPageContent({ params }: { params: Promise<{ sha: string }> 
   }, [sha, authLoading, accessToken]);
 
   if (authLoading || loading) {
-    return <div className="p-8 text-muted-foreground text-sm font-mono animate-pulse">Loading commit…</div>;
+    return <CommitDetailSkeleton />;
   }
   if (!accessToken) {
     return <div className="p-8 text-muted-foreground text-sm font-mono">Sign in to see commit attributions.</div>;
