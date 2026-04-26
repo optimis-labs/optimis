@@ -302,6 +302,8 @@ _INFERENCE_PATTERNS: list[tuple[str, str]] = [
     (r"InventoryFn", "inventory-service"),
     (r"DbInitFn", "database-shared"),
     (r"AWS679f53fac002430cb0da5b7982bd2287", "cdk-internal"),
+    # S3 buckets named after acme services
+    (r"acmestore-imagesbucket", "product-catalog"),
     # ECS resources
     (r"HealthCheck", "health-check"),
     (r"CatalogWorker", "catalog-worker"),

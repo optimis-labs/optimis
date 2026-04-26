@@ -2,7 +2,7 @@
 
 import { Suspense, use, useEffect, useState } from "react";
 import Link from "next/link";
-import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine, ResponsiveContainer } from "recharts";
+import { AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine, ResponsiveContainer, Cell } from "recharts";
 import { api, type AttributionRow, type CommitAttributionDetail, type Confidence } from "@/lib/api";
 import { useAuth } from "@/components/auth-provider";
 import { fmt$, fmtDate } from "@/lib/utils";
@@ -96,7 +96,7 @@ function CommitDetailPageContent({ params }: { params: Promise<{ sha: string }> 
     .map(([hour, cost]) => ({ hour, cost_usd: cost, label: new Date(hour).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit" }) }));
 
   return (
-    <div className="p-6 md:p-10 space-y-6 max-w-6xl">
+    <div className="p-6 md:p-10 space-y-6 max-w-[1400px] mx-auto">
       <Link href="/dashboard" className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-primary font-mono uppercase tracking-wider">
         <ArrowLeft className="h-3 w-3" /> Back to dashboard
       </Link>
@@ -165,39 +165,100 @@ function CommitDetailPageContent({ params }: { params: Promise<{ sha: string }> 
         )}
       </div>
 
-      {/* Timeline */}
-      {chartData.length > 0 && (
-        <div className="bg-card rounded-[var(--radius)] border border-border p-6">
-          <div className="text-[10px] text-muted-foreground uppercase tracking-widest font-mono mb-4">
-            Resource cost timeline · before → after deploy
-          </div>
-          <div className="h-60">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={chartData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
-                <XAxis dataKey="label" stroke="#9ca3af" fontSize={11} />
-                <YAxis stroke="#9ca3af" fontSize={11} tickFormatter={v => `$${v}`} />
-                <Tooltip
-                  contentStyle={{ background: "#0a0a0a", border: "1px solid #374151", fontSize: 12 }}
-                  formatter={(v) => [fmt$(typeof v === "number" ? v : Number(v ?? 0)), "cost"]}
-                />
-                {detail.deployed_at && (
-                  <ReferenceLine
-                    x={new Date(detail.deployed_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit" })}
-                    stroke="#22c55e"
-                    strokeDasharray="4 4"
-                    label={{ value: "deploy", position: "insideTop", fontSize: 10, fill: "#22c55e" }}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        {chartData.length > 0 && (
+          <div className="bg-card rounded-[var(--radius)] border border-border p-6 lg:col-span-2">
+            <div className="text-[10px] text-muted-foreground uppercase tracking-widest font-mono mb-4">
+              Resource cost timeline · before → after deploy
+            </div>
+            <div className="h-60">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={chartData}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#2b2b2f" vertical={false} />
+                  <XAxis dataKey="label" stroke="#6e7681" fontSize={11} tickLine={false} axisLine={false} />
+                  <YAxis stroke="#6e7681" fontSize={11} tickLine={false} axisLine={false} tickFormatter={v => fmt$(v)} width={64} />
+                  <Tooltip
+                    contentStyle={{ background: "#131318", border: "1px solid #2b2b2f", fontSize: 12, borderRadius: 6 }}
+                    formatter={(v) => [fmt$(typeof v === "number" ? v : Number(v ?? 0)), "cost"]}
                   />
-                )}
-                <Area type="monotone" dataKey="cost_usd" stroke="#22c55e" fill="#22c55e" fillOpacity={0.15} />
-              </AreaChart>
-            </ResponsiveContainer>
+                  {detail.deployed_at && (
+                    <ReferenceLine
+                      x={new Date(detail.deployed_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit" })}
+                      stroke="#22c55e"
+                      strokeDasharray="4 4"
+                      label={{ value: "deploy", position: "insideTop", fontSize: 10, fill: "#22c55e" }}
+                    />
+                  )}
+                  <Area type="monotone" dataKey="cost_usd" stroke="#22c55e" fill="#22c55e" fillOpacity={0.18} strokeWidth={2} />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
           </div>
-        </div>
-      )}
+        )}
+
+        <CostContribution attributions={detail.attributions} />
+      </div>
 
       <ServiceBreakdown attributions={detail.attributions} />
       <ResourceBreakdown attributions={detail.attributions} />
+    </div>
+  );
+}
+
+const PALETTE = ["#22c55e", "#33d6a6", "#60a5fa", "#f59e0b", "#a78bfa", "#f472b6", "#34d399"];
+
+function CostContribution({ attributions }: { attributions: AttributionRow[] }) {
+  const map = new Map<string, number>();
+  for (const a of attributions) {
+    map.set(a.resource_id, (map.get(a.resource_id) ?? 0) + a.cost_delta_usd);
+  }
+  const rows = Array.from(map.entries())
+    .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))
+    .slice(0, 8)
+    .map(([rid, total]) => ({ name: prettyResource(rid), total: Math.abs(total), full: rid }));
+  if (rows.length === 0) {
+    return null;
+  }
+  return (
+    <div className="bg-card rounded-[var(--radius)] border border-border p-6">
+      <div className="text-[10px] text-muted-foreground uppercase tracking-widest font-mono mb-4">
+        Cost contribution · top resources
+      </div>
+      <div className="h-60">
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart data={rows} layout="vertical" margin={{ top: 4, right: 12, left: 4, bottom: 4 }}>
+            <CartesianGrid strokeDasharray="3 3" stroke="#2b2b2f" horizontal={false} />
+            <XAxis
+              type="number"
+              stroke="#6e7681"
+              fontSize={10}
+              tickLine={false}
+              axisLine={false}
+              tickFormatter={(v) => fmt$(v)}
+            />
+            <YAxis
+              type="category"
+              dataKey="name"
+              stroke="#6e7681"
+              fontSize={10}
+              tickLine={false}
+              axisLine={false}
+              width={130}
+              interval={0}
+            />
+            <Tooltip
+              cursor={{ fill: "rgba(34,197,94,0.06)" }}
+              contentStyle={{ background: "#131318", border: "1px solid #2b2b2f", fontSize: 12, borderRadius: 6 }}
+              formatter={(v) => [fmt$(typeof v === "number" ? v : Number(v ?? 0)), "attributed"]}
+            />
+            <Bar dataKey="total" radius={[0, 3, 3, 0]}>
+              {rows.map((_, i) => (
+                <Cell key={i} fill={PALETTE[i % PALETTE.length]} />
+              ))}
+            </Bar>
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
     </div>
   );
 }
