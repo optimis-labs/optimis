@@ -49,6 +49,15 @@ are about onboarding a *second* customer, not about the engine.
 
 ## P3 — operational
 
-### Vercel cron 500
-- **Status:** Likely fixed by `cur_ingest.py` setting DuckDB extension dir to `/tmp`. Awaiting redeploy verification.
-- **Fallback if still 500:** Run ingester as a scheduled Fly machine or Lambda with DuckDB layer; have Vercel cron just trigger a webhook. Vercel containers shouldn't be load-bearing for batch data jobs.
+### Vercel cron 500 ✅ DONE (2026-04-26)
+- Fixed by `cur_ingest.py` setting DuckDB extension dir to `/tmp`. Verified live: cron at 0800 UTC + manual triggers return 200 with row counts.
+
+### Engine false-positive Bucket A ✅ DONE (2026-04-26)
+- Engine no longer claims `iac_create` when a resource has prior billing history. Re-attribution against acme-demo turned all prior false-positive Bucket A rows into honest `organic` (Bucket C) — correctly identifying load-test-driven cost as drift, not infra creation.
+
+### Deploy manifest had every resource as 'create' ✅ DONE (2026-04-26)
+- `acme-demo/scripts/record_deploy.py` now uses CFN `describe_stack_events` to classify each deploy's resources as create / update / delete based on most-recent terminal status in the deploy window. Truthful per-deploy delta.
+
+### Resource lifecycle / destroy detection ✅ DONE (2026-04-26)
+- `/attributions/{sha}` returns per-resource `last_billed_hour` from CUR + `destroyed_resources` from CFN delete events.
+- Frontend shows "destroyed · last seen <date>" badges + a dedicated panel for resources explicitly destroyed by a commit.
