@@ -213,21 +213,32 @@ function DashboardContent() {
       </div>
 
       <Hero
-        total={total}
+        rawTotal={services.reduce((s, x) => s + x.total_usd, 0)}
+        attributableTotal={total}
         pct={pct}
         topCommit={topCommit}
         infraSpend={buckets.A ?? 0}
         baselineSpend={buckets.C ?? 0}
+        usageSpend={buckets.B ?? 0}
         rangeLabel={rangeMeta.label === "All" ? "All time" : rangeMeta.label}
       />
 
-      <p className="text-[11px] text-muted-foreground font-mono leading-relaxed -mt-2">
-        <span className="text-foreground/70">Attributable spend</span> tracks the{" "}
-        <em className="not-italic text-primary">delta</em> tied to your commits + organic drift.
-        Below: total AWS billing per service. Most untagged spend lives in shared infra (RDS, VPC,
-        ECS cluster) — those roll up under <em className="not-italic">untagged</em> rather than a
-        service.
-      </p>
+      <div className="text-[11px] text-muted-foreground font-mono leading-relaxed -mt-2 space-y-1">
+        <p>
+          <span className="text-foreground/80">Total AWS spend</span> is what AWS billed you. We
+          break it down two ways below:
+        </p>
+        <p>
+          <span className="text-foreground/80">By service</span> — every dollar tagged via{" "}
+          <code>optimis:service</code> rolls up to the service that owns it; shared infra rolls to
+          a <em className="not-italic">*-shared</em> bucket.
+        </p>
+        <p>
+          <span className="text-foreground/80">By cause</span> — each hourly cost change is
+          compared to the resource's historical baseline. Step changes near a deploy attribute to
+          that commit (Bucket A/B); steady drift attributes to organic baseline (Bucket C).
+        </p>
+      </div>
 
       <KpiStrip
         infra={buckets.A ?? 0}
@@ -374,35 +385,41 @@ function RangeSelector({ value, onChange }: { value: string; onChange: (v: strin
 }
 
 function Hero({
-  total, pct, topCommit, infraSpend, baselineSpend, rangeLabel,
+  rawTotal, attributableTotal, pct, topCommit, infraSpend, baselineSpend, usageSpend, rangeLabel,
 }: {
-  total: number; pct: number; topCommit?: CommitImpact;
-  infraSpend: number; baselineSpend: number; rangeLabel: string;
+  rawTotal: number; attributableTotal: number; pct: number; topCommit?: CommitImpact;
+  infraSpend: number; baselineSpend: number; usageSpend: number; rangeLabel: string;
 }) {
+  const commitAttributable = Math.max(0, attributableTotal - baselineSpend);
   return (
     <div className="bg-card rounded-[var(--radius)] border border-border overflow-hidden relative animate-fade-in-up stagger-2">
       <div className="absolute top-0 left-0 w-full h-px bg-gradient-to-r from-primary/60 via-accent-secondary/20 to-transparent" />
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-0">
         <div className="lg:col-span-3 p-7 border-b lg:border-b-0 lg:border-r border-border">
           <p className="text-[10px] text-muted-foreground font-mono uppercase tracking-widest mb-2">
-            Attributable spend · {rangeLabel}
+            Total AWS spend · {rangeLabel}
           </p>
           <div className="flex items-baseline gap-3 flex-wrap">
             <span className="text-5xl font-extrabold text-primary glow-text font-mono tabular-nums">
-              {fmtMoney(total, 2)}
+              {fmtMoney(rawTotal, 2)}
             </span>
             <TrendBadge pct={pct} />
           </div>
-          <p className="text-xs text-muted-foreground font-mono mt-2">
-            <span className="text-foreground/80">{fmtMoney(infraSpend, 2)}</span> from infra changes ·{" "}
-            <span className="text-foreground/80">{fmtMoney(baselineSpend, 2)}</span> baseline drift
+          <p className="text-xs text-muted-foreground font-mono mt-3 leading-relaxed">
+            <span className="text-foreground/85">{fmtMoney(commitAttributable, 4)}</span> tied to specific commits
+            {" · "}
+            <span className="text-foreground/85">{fmtMoney(baselineSpend, 2)}</span> organic drift
+            <br />
+            <span className="text-muted-foreground/80">
+              ({fmtMoney(infraSpend, 4)} new infra · {fmtMoney(usageSpend, 4)} service-usage drift)
+            </span>
           </p>
         </div>
         <div className="lg:col-span-2 p-7">
           <p className="text-[10px] text-muted-foreground font-mono uppercase tracking-widest mb-2">
-            Largest impact commit
+            Largest commit-attributed change
           </p>
-          {topCommit ? (
+          {topCommit && Math.abs(topCommit.total_delta_usd) > 0 ? (
             <Link href={`/commits/${topCommit.sha}`} className="group block">
               <div className="flex items-center gap-2 mb-1">
                 <code className="text-[11px] font-mono text-primary">{topCommit.sha.slice(0, 8)}</code>
@@ -411,7 +428,7 @@ function Hero({
               <p className="text-sm text-foreground line-clamp-2 leading-snug group-hover:text-primary transition-colors">
                 {topCommit.message ?? "—"}
               </p>
-              <div className="flex items-center gap-2 mt-2">
+              <div className="flex items-center gap-2 mt-2 flex-wrap">
                 <span className="text-base font-mono font-semibold text-foreground tabular-nums">
                   {topCommit.total_delta_usd > 0 ? "+" : ""}{fmtMoney(topCommit.total_delta_usd, 4)}
                 </span>
@@ -421,8 +438,9 @@ function Hero({
               </div>
             </Link>
           ) : (
-            <p className="text-sm text-muted-foreground font-mono">
-              No attributed commits in this window yet.
+            <p className="text-sm text-muted-foreground font-mono leading-relaxed">
+              No commit caused a measurable cost change in this window. All movement is organic
+              load drift.
             </p>
           )}
         </div>

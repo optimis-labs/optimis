@@ -168,9 +168,14 @@ function CommitDetailPageContent({ params }: { params: Promise<{ sha: string }> 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         {chartData.length > 0 && (
           <div className="bg-card rounded-[var(--radius)] border border-border p-6 lg:col-span-2">
-            <div className="text-[10px] text-muted-foreground uppercase tracking-widest font-mono mb-4">
-              Resource cost timeline · before → after deploy
+            <div className="text-[10px] text-muted-foreground uppercase tracking-widest font-mono mb-1">
+              Resource cost timeline · actual hourly billing
             </div>
+            <p className="text-[11px] text-muted-foreground/80 font-mono mb-4 leading-relaxed">
+              Actual AWS hourly cost for the resources this commit touched, 24h before → 48h after deploy.
+              The attributed Δ above is this cost <em className="not-italic">minus the resource's historical baseline</em> at the same hour-of-week —
+              positive Δ doesn't mean cost went up on the chart, it means cost was higher than usual for those hours.
+            </p>
             <div className="h-60">
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={chartData}>
