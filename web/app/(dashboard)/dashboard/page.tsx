@@ -433,7 +433,7 @@ function Hero({
                   {topCommit.total_delta_usd > 0 ? "+" : ""}{fmtMoney(topCommit.total_delta_usd, 4)}
                 </span>
                 <span className="text-[10px] text-muted-foreground font-mono uppercase tracking-wider">
-                  {BUCKET_LABEL[topCommit.bucket] ?? topCommit.bucket} · {topCommit.confidence}
+                  {BUCKET_LABEL[topCommit.bucket] ?? topCommit.bucket} · {topCommit.confidence} CONFIDENCE
                 </span>
               </div>
             </Link>
@@ -553,7 +553,7 @@ function CommitRow({ c }: { c: CommitImpact }) {
         </div>
         <div className="col-span-3 flex flex-col items-start justify-center">
           <span className="text-[10px] text-muted-foreground font-mono uppercase tracking-wider">
-            {BUCKET_LABEL[c.bucket] ?? c.bucket}
+            cause: <span className="text-foreground/80">{BUCKET_LABEL[c.bucket] ?? c.bucket}</span>
           </span>
           <span
             className={`text-[10px] font-mono uppercase tracking-wider ${
@@ -561,8 +561,9 @@ function CommitRow({ c }: { c: CommitImpact }) {
               c.confidence === "MEDIUM" ? "text-warning" :
               "text-muted-foreground"
             }`}
+            title={`Attribution confidence: ${c.confidence}`}
           >
-            {c.confidence}
+            {c.confidence} confidence
           </span>
         </div>
         <div className="col-span-2 flex items-center justify-end">

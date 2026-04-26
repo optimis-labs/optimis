@@ -110,9 +110,12 @@ function CommitDetailPageContent({ params }: { params: Promise<{ sha: string }> 
           <div className="flex-1 min-w-0">
             <div className="flex items-baseline gap-2 flex-wrap">
               <h1 className="text-xl font-semibold text-foreground">{detail.message ?? "(no message)"}</h1>
-              <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[var(--radius-sm)] text-[10px] font-mono uppercase tracking-wider ${conf.cls}`}>
+              <span
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[var(--radius-sm)] text-[10px] font-mono uppercase tracking-wider ${conf.cls}`}
+                title={conf.blurb}
+              >
                 <ConfIcon className="h-3 w-3" />
-                {detail.confidence}
+                {detail.confidence} CONFIDENCE
               </span>
             </div>
             <p className="text-sm text-muted-foreground font-mono mt-1">
@@ -125,9 +128,11 @@ function CommitDetailPageContent({ params }: { params: Promise<{ sha: string }> 
             </p>
           </div>
           <div className="text-right shrink-0">
-            <div className="text-[10px] text-muted-foreground uppercase tracking-widest font-mono">Attributed Δ</div>
+            <div className="text-[10px] text-muted-foreground uppercase tracking-widest font-mono">Cost attributed</div>
             <div className="font-mono text-2xl text-foreground glow-text-subtle mt-1">{fmt$(detail.total_delta_usd)}</div>
-            <div className="text-[11px] text-muted-foreground font-mono mt-1">Bucket {detail.bucket}</div>
+            <div className="text-[11px] text-muted-foreground font-mono mt-1">
+              Cause: <span className="text-foreground/80">{({"A": "infra change", "B": "service usage", "C": "baseline drift", "ambiguous": "co-deployed commits"} as Record<string, string>)[detail.bucket] ?? detail.bucket}</span>
+            </div>
           </div>
         </div>
 
@@ -183,7 +188,9 @@ function CommitDetailPageContent({ params }: { params: Promise<{ sha: string }> 
                   <XAxis dataKey="label" stroke="#6e7681" fontSize={11} tickLine={false} axisLine={false} />
                   <YAxis stroke="#6e7681" fontSize={11} tickLine={false} axisLine={false} tickFormatter={v => fmt$(v)} width={64} />
                   <Tooltip
-                    contentStyle={{ background: "#131318", border: "1px solid #2b2b2f", fontSize: 12, borderRadius: 6 }}
+                    contentStyle={{ background: "#0e0e10", border: "1px solid #222226", fontSize: 12, borderRadius: 6, color: "#e6e6e6" }}
+                    labelStyle={{ color: "#e6e6e6" }}
+                    itemStyle={{ color: "#e6e6e6" }}
                     formatter={(v) => [fmt$(typeof v === "number" ? v : Number(v ?? 0)), "cost"]}
                   />
                   {detail.deployed_at && (
@@ -253,7 +260,9 @@ function CostContribution({ attributions }: { attributions: AttributionRow[] }) 
             />
             <Tooltip
               cursor={{ fill: "rgba(0,245,160,0.06)" }}
-              contentStyle={{ background: "#131318", border: "1px solid #2b2b2f", fontSize: 12, borderRadius: 6 }}
+              contentStyle={{ background: "#0e0e10", border: "1px solid #222226", fontSize: 12, borderRadius: 6, color: "#e6e6e6" }}
+              labelStyle={{ color: "#e6e6e6" }}
+              itemStyle={{ color: "#e6e6e6" }}
               formatter={(v) => [fmt$(typeof v === "number" ? v : Number(v ?? 0)), "attributed"]}
             />
             <Bar dataKey="total" radius={[0, 3, 3, 0]}>
