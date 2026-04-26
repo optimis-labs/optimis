@@ -123,10 +123,15 @@ function CommitDetailPageContent({ params }: { params: Promise<{ sha: string }> 
     if (!accessToken) { setLoading(false); return; }
     setLoading(true);
     setError(null);
-    api.attributions.detail(sha)
+    const controller = new AbortController();
+    api.attributions.detail(sha, controller.signal)
       .then(setDetail)
-      .catch(e => setError(String(e)))
+      .catch(e => {
+        if (e instanceof DOMException && e.name === "AbortError") return;
+        setError(String(e));
+      })
       .finally(() => setLoading(false));
+    return () => controller.abort();
   }, [sha, authLoading, accessToken]);
 
   if (authLoading || loading) {

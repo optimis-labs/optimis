@@ -158,13 +158,30 @@ function DashboardContent() {
     const since = new Date();
     since.setDate(since.getDate() - rangeMeta.days);
     const fromIso = since.toISOString();
+    const controller = new AbortController();
+    const { signal } = controller;
 
     Promise.all([
-      api.attributions.spendSummary(range).catch((): SpendSummaryData | null => null),
-      api.costs.overview(selectedRepo ?? "", range).catch((): ServiceCostSummary[] => []),
-      api.attributions.list({ from: fromIso, limit: 1000 }).catch((): AttributionRow[] => []),
-      api.repos.list().then((r) => r.length).catch(() => 0),
-      api.aws.status().then((s) => s.connected).catch(() => null),
+      api.attributions.spendSummary(range, signal).catch((e): SpendSummaryData | null => {
+        if (e instanceof DOMException && e.name === "AbortError") throw e;
+        return null;
+      }),
+      api.costs.overview(selectedRepo ?? "", range, signal).catch((e): ServiceCostSummary[] => {
+        if (e instanceof DOMException && e.name === "AbortError") throw e;
+        return [];
+      }),
+      api.attributions.list({ from: fromIso, limit: 1000 }, signal).catch((e): AttributionRow[] => {
+        if (e instanceof DOMException && e.name === "AbortError") throw e;
+        return [];
+      }),
+      api.repos.list(signal).then((r) => r.length).catch((e) => {
+        if (e instanceof DOMException && e.name === "AbortError") throw e;
+        return 0;
+      }),
+      api.aws.status(signal).then((s) => s.connected).catch((e) => {
+        if (e instanceof DOMException && e.name === "AbortError") throw e;
+        return null;
+      }),
     ]).then(([sp, cs, attrs, rc, aws]) => {
       setSpend(sp);
       setServices(cs);
@@ -173,9 +190,12 @@ function DashboardContent() {
       setAwsConnected(aws);
       setLoading(false);
     }).catch((e) => {
+      if (e instanceof DOMException && e.name === "AbortError") return;
       setError(String(e));
       setLoading(false);
     });
+
+    return () => controller.abort();
   }, [authLoading, accessToken, selectedRepo, range, rangeMeta.days]);
 
   const commits = useMemo(() => aggregateCommits(attributions), [attributions]);

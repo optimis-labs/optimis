@@ -19,7 +19,7 @@ export function setProviderToken(token: string | null) {
   _providerToken = token;
 }
 
-async function req<T>(path: string, init?: RequestInit): Promise<T> {
+async function req<T>(path: string, init?: RequestInit, _retries = 1): Promise<T> {
   let token = _token;
 
   let providerToken = _providerToken;
@@ -56,11 +56,29 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   if (providerToken) {
     headers["X-GitHub-Token"] = providerToken;
   }
-  const res = await fetch(`${BASE}${path}`, {
-    ...init,
-    headers,
-    cache: "no-store",
-  });
+
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}${path}`, {
+      ...init,
+      headers,
+      cache: "no-store",
+      signal: init?.signal,
+    });
+  } catch (err) {
+    // If the fetch was intentionally aborted (e.g. component unmounted), re-throw
+    // as a recognisable AbortError so callers can ignore it.
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw err;
+    }
+    // Transient network failure (TCP reset, server disconnect). Retry once.
+    if (_retries > 0) {
+      await new Promise((r) => setTimeout(r, 200));
+      return req<T>(path, init, _retries - 1);
+    }
+    throw err;
+  }
+
   if (!res.ok) {
     const text = await res.text();
     throw new Error(`API ${path} -> ${res.status}: ${text}`);
@@ -245,8 +263,8 @@ export const api = {
       req<void>(`/services/${id}`, { method: "DELETE" }),
   },
   costs: {
-    overview: (repo: string, range = "30d") =>
-      req<ServiceCostSummary[]>(`/costs?repo=${encodeURIComponent(repo)}&range=${range}`),
+    overview: (repo: string, range = "30d", signal?: AbortSignal) =>
+      req<ServiceCostSummary[]>(`/costs?repo=${encodeURIComponent(repo)}&range=${range}`, signal ? { signal } : undefined),
     detail: (serviceId: string, repo: string, range = "30d") =>
       req<ServiceCostDetail>(`/costs/${serviceId}?repo=${encodeURIComponent(repo)}&range=${range}`),
   },
@@ -263,19 +281,19 @@ export const api = {
       req<PREstimate[]>(`/estimates?repo=${encodeURIComponent(repo)}`),
   },
   attributions: {
-    list: (params: { from?: string; to?: string; min_confidence?: Confidence; service?: string; limit?: number } = {}) => {
+    list: (params: { from?: string; to?: string; min_confidence?: Confidence; service?: string; limit?: number } = {}, signal?: AbortSignal) => {
       const qs = new URLSearchParams(
         Object.fromEntries(Object.entries(params).filter(([, v]) => v != null)) as Record<string, string>
       ).toString();
-      return req<AttributionRow[]>(`/attributions${qs ? `?${qs}` : ""}`);
+      return req<AttributionRow[]>(`/attributions${qs ? `?${qs}` : ""}`, signal ? { signal } : undefined);
     },
-    detail: (commitSha: string) =>
-      req<CommitAttributionDetail>(`/attributions/${encodeURIComponent(commitSha)}`),
-    spendSummary: (range: string = "30d") =>
-      req<SpendSummaryData>(`/spend-summary?range=${range}`),
+    detail: (commitSha: string, signal?: AbortSignal) =>
+      req<CommitAttributionDetail>(`/attributions/${encodeURIComponent(commitSha)}`, signal ? { signal } : undefined),
+    spendSummary: (range: string = "30d", signal?: AbortSignal) =>
+      req<SpendSummaryData>(`/spend-summary?range=${range}`, signal ? { signal } : undefined),
   },
   repos: {
-    list: () => req<ConnectedRepo[]>("/repos"),
+    list: (signal?: AbortSignal) => req<ConnectedRepo[]>("/repos", signal ? { signal } : undefined),
     connect: (github_full_name: string, default_branch = "main") =>
       req<ConnectedRepo>("/repos", {
         method: "POST",
@@ -289,6 +307,6 @@ export const api = {
       req<AvailableRepo[]>("/repos/available"),
   },
   aws: {
-    status: () => req<{ connected: boolean }>("/aws/status"),
+    status: (signal?: AbortSignal) => req<{ connected: boolean }>("/aws/status", signal ? { signal } : undefined),
   },
 };
