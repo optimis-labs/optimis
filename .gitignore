@@ -17,3 +17,7 @@ landing/dist/
 .agents/
 skills-lock.json
 .worktrees/
+
+# Playwright MCP debris (local screenshots + cache)
+.playwright-mcp/
+*.png
