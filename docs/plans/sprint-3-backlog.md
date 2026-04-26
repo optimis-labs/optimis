@@ -61,3 +61,10 @@ are about onboarding a *second* customer, not about the engine.
 ### Resource lifecycle / destroy detection ✅ DONE (2026-04-26)
 - `/attributions/{sha}` returns per-resource `last_billed_hour` from CUR + `destroyed_resources` from CFN delete events.
 - Frontend shows "destroyed · last seen <date>" badges + a dedicated panel for resources explicitly destroyed by a commit.
+
+### Commit lineage (git-blame-based design ownership) ✅ DONE (2026-04-26)
+- New `resource_lineage` table maps each resource_id to the commit that introduced its CDK design + the last-modifier.
+- `record_deploy.py` computes lineage at deploy time via `git log -L` + `git blame` and ships it in the deploy manifest.
+- `/v1/ingest/deploy` accepts and upserts the `resource_lineage` array.
+- Frontend shows clickable "design from <sha>" line on every resource in the commit detail page.
+- Backfill applied: 150 rows for current acme-demo resources.
