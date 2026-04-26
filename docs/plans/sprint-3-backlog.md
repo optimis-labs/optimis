@@ -26,10 +26,13 @@ are about onboarding a *second* customer, not about the engine.
 
 ## P1 — frontend correctness
 
-### Web rewrite to match real ingestion shape
-- **What:** `web/` was authored against seed-data shape (demo orgs, demo service IDs like `demo::<org>::<repo>::auth-service`). Real data flowing in now uses different shapes — service IDs are plain strings (`product-catalog`), commits come from `commits` joined with `deploys`, attribution lives in `commit_attributions` (not `attributions`).
-- **Fix:** Sprint-sized refactor. Use UI/UX skill. Map every dashboard component to a real query against the production schema. Probable casualties: repo-switcher (no longer needs demo prefixes), commits feed (filter by `org_id`, drop seed noise), attribution panels (read `commit_attributions` not seed table).
-- **Estimate:** 1-2 weeks.
+### Web rewrite to match real ingestion shape ✅ DONE (2026-04-26)
+- Wholesale dashboard rebuild against `commit_attributions`, `resource_costs`, `deploys` real shapes
+- Top nav with repo switcher + AWS status badge (sidebar removed)
+- Hero panel surfaces "this commit cost $X" wedge directly
+- Commit detail page groups by service (Your Services / Untagged AWS) with per-resource drilldown
+- Cur ingest inference covers historical untagged rows (~69% tagged retroactively)
+- Adaptive currency formatting (auto-decimals based on magnitude)
 
 ## P2 — quality + completeness
 
@@ -37,13 +40,12 @@ are about onboarding a *second* customer, not about the engine.
 - **What:** Single-task Fargate doesn't generate split-allocation rows. Demo needs ≥2 ECS services or one service with ≥2 task replicas to exercise the Bucket B path.
 - **Fix:** Sprint 3 acme-demo expansion (separate task — see this sprint's parallel work).
 
-### Stale seed commits in prod
-- **What:** `commits` table contains React/dify/WiseWanderer rows from earlier seed runs. Cosmetic but confusing in any "recent activity" view.
-- **Fix:** One-time DELETE filtered to known seed repos.
+### Stale seed commits in prod ✅ DONE (2026-04-26)
+- Wiped 50 seed commits + 13.5k seed cost_records + 25 stale service_changes + 43 seed services + 2 stale connected_repos rows.
+- DB now contains only acme-demo real data.
 
-### Repo uniqueness — DB-level constraint
-- **What:** Application-level guard added in `api/app/routes/repos.py` (POST /repos rejects if any other org already owns the repo). Belt-and-braces: add `UNIQUE(github_full_name)` partial index in alembic.
-- **Fix:** Single migration.
+### Repo uniqueness — DB-level constraint ✅ DONE (migration 005)
+- `UNIQUE(github_full_name)` constraint applied via alembic migration 005 + application guard in `repos.py`.
 
 ## P3 — operational
 

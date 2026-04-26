@@ -195,6 +195,8 @@ export interface AttributionRow {
   message: string | null;
   pr_number: number | null;
   repo: string | null;
+  service_tag?: string | null;
+  service_code?: string | null;
 }
 
 export interface SpendSummaryData {

@@ -47,6 +47,9 @@ class AttributionRow(BaseModel):
     message: str | None = None
     pr_number: int | None = None
     repo: str | None = None
+    # service tag (joined from resource_costs by resource_id)
+    service_tag: str | None = None
+    service_code: str | None = None
 
 
 class SpendSummary(BaseModel):
@@ -243,6 +246,31 @@ def attribution_detail(
         raise HTTPException(404, f"No attributions for {commit_sha} in org {org_id}")
 
     attrs.sort(key=lambda r: r["hour"])
+
+    # Hydrate service_tag + service_code from resource_costs for each unique
+    # resource_id so the dashboard can group attribution rows by service.
+    unique_rids = sorted({r["resource_id"] for r in attrs})
+    rid_to_meta: dict[str, dict] = {}
+    for i in range(0, len(unique_rids), 50):
+        chunk = unique_rids[i:i + 50]
+        rc = (
+            db.table("resource_costs")
+            .select("resource_id,service_tag,service_code")
+            .in_("resource_id", chunk)
+            .execute()
+            .data
+            or []
+        )
+        for row in rc:
+            rid = row["resource_id"]
+            existing = rid_to_meta.get(rid)
+            if existing is None or (existing.get("service_tag") is None and row.get("service_tag")):
+                rid_to_meta[rid] = {"service_tag": row.get("service_tag"), "service_code": row.get("service_code")}
+    for r in attrs:
+        meta = rid_to_meta.get(r["resource_id"], {})
+        r["service_tag"] = meta.get("service_tag")
+        r["service_code"] = meta.get("service_code")
+
     total = round(sum(float(r["cost_delta_usd"]) for r in attrs), 6)
     methods = sorted({r["method"] for r in attrs})
     # Worst (lowest) confidence reflects honestly how certain the whole attribution is

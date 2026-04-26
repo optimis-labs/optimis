@@ -19,21 +19,11 @@ Out of scope for "done": IDE extension, multi-cloud, AWS Organizations multi-acc
 
 ---
 
-## Phase 1 — Finish M7 (Bucket A validation) [in flight]
+## Phase 1 — Finish M7 (Bucket A validation) ✅ DONE (2026-04-26)
 
 **Goal:** ≥1 row in `commit_attributions` with `method='iac_create'`, `confidence='HIGH'`, `commit_sha` matching a real `optimis-labs/acme-demo` commit. Derived from real CUR data with real `optimis:commit_sha` tags.
 
-**Status as of 2026-04-25:**
-- Tagged deploy GREEN (deploy_id `2e368e26-5532-4575-857e-2e886d9170aa`, 13 resources)
-- Cost allocation tags activated in AWS console
-- Load test running against `https://ho0tadix0f.execute-api.us-east-1.amazonaws.com`
-- Waiting on AWS CUR delivery (4-24h)
-
-**Execution:** see [next.md](../../../next.md) at the repo root for the lean execution checklist.
-
-**Pass criterion:** verification query in next.md returns ≥1 `iac_create` HIGH row.
-
-**On pass:** write `docs/results/m7-results.md`, commit, then proceed to Phase 2.
+**Result:** 10 HIGH-confidence `iac_create` rows in prod on commit `6c9c49d8c12bdbb4b7572531483c0490ae826495` (Secrets Manager + ImagesBucket creation). Total $0.5075 attributed. Engine validated end-to-end.
 
 ---
 
@@ -63,9 +53,11 @@ Out of scope for "done": IDE extension, multi-cloud, AWS Organizations multi-acc
 
 **Pass criterion:** `commit_attributions` table has rows where `method='split_cost_allocation'`, `confidence='HIGH'`, `commit_sha` = the second commit's SHA.
 
-**Status as of 2026-04-25:** Code shipped, awaiting CUR validation.
-- Commit 1 (ECS add): `7e9e15a` — deployed ~22:35 UTC, Record deploy → 200
-- Commit 2 (BUILD_ID bump): `63f4917` — deployed ~22:40 UTC, Record deploy → 200
+**Status as of 2026-04-26:** Code + tag propagation shipped, awaiting CUR validation.
+- Commit `546dae7` (3 ECS services × 2 tasks) — deployed 20:24 UTC
+- Commit `e592173` (`propagate_tags=SERVICE` on FargateService) — deployed 21:31 UTC
+- Commit `84ca8f3` (shared-infra labels) — deployed 22:30 UTC
+- AWS Split Cost Allocation Data needs ~48h to compute split rows. Verify on/after 2026-04-28.
 
 **On pass:** append Bucket B section to `docs/results/m7-results.md`. Optional: leave ECS running ($30/mo) for ongoing validation, OR `cdk destroy` and document. Proceed to Phase 3.
 

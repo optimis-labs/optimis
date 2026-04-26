@@ -3,7 +3,7 @@
 import { Suspense, use, useEffect, useState } from "react";
 import Link from "next/link";
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine, ResponsiveContainer } from "recharts";
-import { api, type CommitAttributionDetail, type Confidence } from "@/lib/api";
+import { api, type AttributionRow, type CommitAttributionDetail, type Confidence } from "@/lib/api";
 import { useAuth } from "@/components/auth-provider";
 import { fmt$, fmtDate } from "@/lib/utils";
 import { ArrowLeft, GitCommit, AlertTriangle, CheckCircle2, HelpCircle, Tags } from "lucide-react";
@@ -196,30 +196,217 @@ function CommitDetailPageContent({ params }: { params: Promise<{ sha: string }> 
         </div>
       )}
 
-      {/* Resources affected */}
-      <div className="bg-card rounded-[var(--radius)] border border-border overflow-hidden">
-        <div className="px-6 py-3 border-b border-border text-[10px] text-muted-foreground uppercase tracking-widest font-mono">
-          Resources affected
+      <ServiceBreakdown attributions={detail.attributions} />
+      <ResourceBreakdown attributions={detail.attributions} />
+    </div>
+  );
+}
+
+const AWS_PREFIX = /^(Amazon|AWS|aws[a-z])/;
+
+function isAwsServiceCode(name: string): boolean {
+  return AWS_PREFIX.test(name);
+}
+
+function prettyResource(arn: string): string {
+  if (arn.includes(":secret:")) return "Secrets Manager · " + arn.split(":secret:")[1].split("-")[0];
+  if (arn.includes(":db:")) return "RDS · " + arn.split(":db:")[1];
+  if (arn.includes(":function:")) return "Lambda · " + arn.split(":function:")[1].split("-").slice(0, 3).join("-");
+  if (arn.includes(":log-group:")) return "Log Group · " + arn.split(":log-group:")[1];
+  if (arn.includes(":vpc/")) return "VPC · " + arn.split(":vpc/")[1];
+  if (arn.includes(":natgateway/")) return "NAT Gateway";
+  if (arn.includes(":api/")) return "API Gateway · " + arn.split(":api/")[1];
+  if (arn.includes(":cluster/")) return "ECS Cluster · " + arn.split(":cluster/")[1];
+  if (arn.includes(":key/")) return "KMS Key · " + arn.split(":key/")[1].slice(0, 8);
+  // s3 bucket arn → just the name
+  if (arn.startsWith("arn:aws:s3:::")) return "S3 · " + arn.replace("arn:aws:s3:::", "");
+  // bare resource_id (not an ARN)
+  if (!arn.startsWith("arn:")) return arn;
+  // generic fallback: last segment
+  return arn.split(":").slice(-1)[0] || arn;
+}
+
+type ServiceGroup = {
+  name: string;
+  isUserService: boolean;
+  total: number;
+  resources: Map<string, { total: number; hours: number; service_code: string | null }>;
+  hours: number;
+};
+
+function groupByService(attrs: AttributionRow[]): ServiceGroup[] {
+  const map = new Map<string, ServiceGroup>();
+  for (const a of attrs) {
+    const tag = a.service_tag ?? a.service_code ?? "untagged";
+    let g = map.get(tag);
+    if (!g) {
+      g = {
+        name: tag,
+        isUserService: !isAwsServiceCode(tag) && tag !== "untagged",
+        total: 0,
+        resources: new Map(),
+        hours: 0,
+      };
+      map.set(tag, g);
+    }
+    g.total += a.cost_delta_usd;
+    g.hours += 1;
+    const r = g.resources.get(a.resource_id);
+    if (r) {
+      r.total += a.cost_delta_usd;
+      r.hours += 1;
+    } else {
+      g.resources.set(a.resource_id, {
+        total: a.cost_delta_usd,
+        hours: 1,
+        service_code: a.service_code ?? null,
+      });
+    }
+  }
+  return Array.from(map.values()).sort((a, b) => {
+    if (a.isUserService !== b.isUserService) return a.isUserService ? -1 : 1;
+    return Math.abs(b.total) - Math.abs(a.total);
+  });
+}
+
+function ServiceBreakdown({ attributions }: { attributions: AttributionRow[] }) {
+  const groups = groupByService(attributions);
+  const userServices = groups.filter((g) => g.isUserService);
+  const awsServices = groups.filter((g) => !g.isUserService);
+
+  return (
+    <div className="space-y-5">
+      {userServices.length > 0 && (
+        <div className="bg-card rounded-[var(--radius)] border border-border overflow-hidden">
+          <div className="h-px bg-gradient-to-r from-primary/40 via-accent-secondary/10 to-transparent" />
+          <div className="px-5 py-3 border-b border-border">
+            <p className="text-sm font-medium text-foreground">Your services this commit affected</p>
+            <p className="text-[11px] text-muted-foreground font-mono mt-0.5">
+              Tagged via <code>optimis:service</code> · attributable to specific code
+            </p>
+          </div>
+          <div>
+            {userServices.map((g) => <ServiceGroupRow key={g.name} g={g} />)}
+          </div>
         </div>
-        <table className="w-full">
-          <thead className="bg-muted/30 border-b border-border">
-            <tr>
-              <th className="px-6 py-2 text-left text-[10px] text-muted-foreground uppercase tracking-widest font-mono">Resource</th>
-              <th className="px-6 py-2 text-left text-[10px] text-muted-foreground uppercase tracking-widest font-mono">Hour</th>
-              <th className="px-6 py-2 text-right text-[10px] text-muted-foreground uppercase tracking-widest font-mono">Δ</th>
-            </tr>
-          </thead>
-          <tbody>
-            {detail.attributions.map(a => (
-              <tr key={a.id} className="border-b border-border">
-                <td className="px-6 py-3 font-mono text-[11px] text-muted-foreground truncate max-w-lg">{a.resource_id}</td>
-                <td className="px-6 py-3 text-xs text-muted-foreground font-mono">{new Date(a.hour).toLocaleString()}</td>
-                <td className="px-6 py-3 text-right font-mono text-sm text-foreground">{fmt$(a.cost_delta_usd)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      )}
+
+      {awsServices.length > 0 && (
+        <div className="bg-card rounded-[var(--radius)] border border-border overflow-hidden">
+          <div className="h-px bg-gradient-to-r from-muted-foreground/30 via-muted-foreground/10 to-transparent" />
+          <div className="px-5 py-3 border-b border-border">
+            <p className="text-sm font-medium text-foreground">Untagged AWS resources</p>
+            <p className="text-[11px] text-muted-foreground font-mono mt-0.5">
+              Cost touched these AWS line items but no <code>optimis:service</code> tag was found
+            </p>
+          </div>
+          <div>
+            {awsServices.map((g) => <ServiceGroupRow key={g.name} g={g} />)}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ServiceGroupRow({ g }: { g: ServiceGroup }) {
+  const [open, setOpen] = useState(false);
+  const resources = Array.from(g.resources.entries()).sort(
+    (a, b) => Math.abs(b[1].total) - Math.abs(a[1].total),
+  );
+  return (
+    <div className="border-b border-border last:border-b-0">
+      <button
+        onClick={() => setOpen(!open)}
+        className="w-full grid grid-cols-12 gap-4 px-5 py-3.5 hover:bg-muted/40 transition-colors text-left"
+      >
+        <div className="col-span-7 flex items-center gap-2 min-w-0">
+          <span
+            className={`h-2 w-2 rounded-full shrink-0 ${
+              g.isUserService ? "bg-primary" : "bg-muted-foreground/40"
+            }`}
+          />
+          <span className="text-sm font-mono text-foreground truncate">{g.name}</span>
+          <span className="text-[10px] text-muted-foreground font-mono">
+            {g.resources.size} resource{g.resources.size !== 1 ? "s" : ""} · {g.hours} hour{g.hours !== 1 ? "s" : ""}
+          </span>
+        </div>
+        <div className="col-span-3 flex items-center text-[10px] text-muted-foreground font-mono uppercase tracking-wider">
+          {open ? "click to collapse" : "click to expand"}
+        </div>
+        <div className="col-span-2 text-right font-mono text-base font-semibold text-foreground tabular-nums">
+          {g.total > 0 ? "+" : ""}{fmt$(g.total)}
+        </div>
+      </button>
+      {open && (
+        <div className="bg-muted/20 border-t border-border">
+          {resources.map(([rid, info]) => (
+            <div key={rid} className="grid grid-cols-12 gap-4 px-8 py-2.5 border-b border-border/40 last:border-b-0">
+              <div className="col-span-8 min-w-0">
+                <p className="text-xs font-mono text-foreground truncate" title={rid}>
+                  {prettyResource(rid)}
+                </p>
+                <p className="text-[10px] font-mono text-muted-foreground/70 truncate mt-0.5">{rid}</p>
+              </div>
+              <div className="col-span-2 text-[10px] text-muted-foreground font-mono">
+                {info.hours} hr
+              </div>
+              <div className="col-span-2 text-right font-mono text-xs text-foreground tabular-nums">
+                {info.total > 0 ? "+" : ""}{fmt$(info.total)}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ResourceBreakdown({ attributions }: { attributions: AttributionRow[] }) {
+  // Per-resource totals across all hours, ordered by impact
+  const map = new Map<string, { total: number; hours: number; service_tag: string | null }>();
+  for (const a of attributions) {
+    const r = map.get(a.resource_id);
+    if (r) {
+      r.total += a.cost_delta_usd;
+      r.hours += 1;
+    } else {
+      map.set(a.resource_id, {
+        total: a.cost_delta_usd,
+        hours: 1,
+        service_tag: a.service_tag ?? null,
+      });
+    }
+  }
+  const rows = Array.from(map.entries()).sort((a, b) => Math.abs(b[1].total) - Math.abs(a[1].total));
+  if (rows.length <= 1) return null;
+  return (
+    <div className="bg-card rounded-[var(--radius)] border border-border overflow-hidden">
+      <div className="px-5 py-3 border-b border-border">
+        <p className="text-sm font-medium text-foreground">Top resources by attributed cost</p>
+        <p className="text-[11px] text-muted-foreground font-mono mt-0.5">
+          {rows.length} unique resource{rows.length !== 1 ? "s" : ""} · summed across all hours
+        </p>
       </div>
+      <table className="w-full">
+        <tbody>
+          {rows.slice(0, 25).map(([rid, info]) => (
+            <tr key={rid} className="border-b border-border last:border-b-0 row-hover">
+              <td className="px-5 py-2.5 min-w-0">
+                <p className="text-xs font-mono text-foreground truncate" title={rid}>
+                  {prettyResource(rid)}
+                </p>
+                <p className="text-[10px] font-mono text-muted-foreground/60 truncate mt-0.5">
+                  {info.service_tag ?? "untagged"} · {info.hours} hour{info.hours !== 1 ? "s" : ""}
+                </p>
+              </td>
+              <td className="px-5 py-2.5 text-right font-mono text-sm text-foreground tabular-nums w-32">
+                {info.total > 0 ? "+" : ""}{fmt$(info.total)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
