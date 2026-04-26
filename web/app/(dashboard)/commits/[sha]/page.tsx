@@ -537,6 +537,40 @@ function groupByService(attrs: AttributionRow[]): ServiceGroup[] {
 
 type Lifecycle = Record<string, { last_billed_hour: string; billing_active: boolean; gap_hours: number }>;
 
+function LineageLine({ lifecycle, resourceId }: { lifecycle?: Lifecycle; resourceId: string }) {
+  const lin = lifecycle?.[resourceId]?.lineage;
+  if (!lin?.introduced_by_commit_sha) return null;
+  const sameLast = lin.last_modified_by_commit_sha === lin.introduced_by_commit_sha;
+  return (
+    <p
+      className="text-[10px] font-mono text-muted-foreground/60 truncate mt-0.5"
+      title={`Design introduced in ${lin.file_path ?? "?"}:${lin.line ?? "?"} by ${lin.introduced_by_commit_sha}\n${lin.introduced_commit_message ?? ""}${sameLast ? "" : `\n\nLast modified by ${lin.last_modified_by_commit_sha}: ${lin.last_modified_commit_message ?? ""}`}`}
+    >
+      <span className="text-muted-foreground/80">design from</span>{" "}
+      <Link
+        href={`/commits/${lin.introduced_by_commit_sha}`}
+        className="text-primary hover:underline"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {lin.introduced_by_commit_sha.slice(0, 8)}
+      </Link>
+      <span className="ml-1 text-muted-foreground/60 truncate">{lin.introduced_commit_message?.slice(0, 60) ?? ""}</span>
+      {!sameLast && lin.last_modified_by_commit_sha && (
+        <>
+          {" · last modified by "}
+          <Link
+            href={`/commits/${lin.last_modified_by_commit_sha}`}
+            className="text-primary hover:underline"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {lin.last_modified_by_commit_sha.slice(0, 8)}
+          </Link>
+        </>
+      )}
+    </p>
+  );
+}
+
 function DestroyedBadge({ lifecycle, resourceId }: { lifecycle?: Lifecycle; resourceId: string }) {
   const l = lifecycle?.[resourceId];
   if (!l || l.billing_active) return null;
@@ -667,6 +701,7 @@ function ServiceGroupRow({ g, lifecycle }: { g: ServiceGroup; lifecycle?: Lifecy
                   <DestroyedBadge lifecycle={lifecycle} resourceId={rid} />
                 </p>
                 <p className="text-[10px] font-mono text-muted-foreground/70 truncate mt-0.5">{rid}</p>
+                <LineageLine lifecycle={lifecycle} resourceId={rid} />
               </div>
               <div className="col-span-2 text-[10px] text-muted-foreground font-mono">
                 {info.hours} hr
@@ -720,6 +755,7 @@ function ResourceBreakdown({ attributions, lifecycle }: { attributions: Attribut
                 <p className="text-[10px] font-mono text-muted-foreground/60 truncate mt-0.5">
                   {info.service_tag ?? "untagged"} · {info.hours} hour{info.hours !== 1 ? "s" : ""}
                 </p>
+                <LineageLine lifecycle={lifecycle} resourceId={rid} />
               </td>
               <td className="px-5 py-2.5 text-right font-mono text-sm text-foreground tabular-nums w-32">
                 {info.total > 0 ? "+" : ""}{fmt$(info.total)}

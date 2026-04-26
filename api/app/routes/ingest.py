@@ -148,6 +148,22 @@ def ingest_deploy(
     }
     db.table("deploys").insert(deploy_row).execute()
 
+    # 3b. Upsert resource lineage if the manifest provides it (customer-side
+    # git blame in record_deploy.py). Idempotent on (resource_id) PK.
+    if body.resource_lineage:
+        for ln in body.resource_lineage:
+            db.table("resource_lineage").upsert({
+                "resource_id": ln.resource_id,
+                "repo": body.repo,
+                "construct_id": ln.construct_id,
+                "file_path": ln.file_path,
+                "line": ln.line,
+                "introduced_by_commit_sha": ln.introduced_by_commit_sha,
+                "introduced_commit_message": ln.introduced_commit_message,
+                "last_modified_by_commit_sha": ln.last_modified_by_commit_sha,
+                "last_modified_commit_message": ln.last_modified_commit_message,
+            }, on_conflict="resource_id").execute()
+
     # 4. Upsert service_changes for each service touched.
     # Auto-create any service rows that don't exist yet — a deploy is the first
     # signal we have that a service exists, so we shouldn't require pre-registration.

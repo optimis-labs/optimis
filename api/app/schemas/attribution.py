@@ -51,6 +51,20 @@ class DeployedResource(BaseModel):
     account: str
 
 
+class ResourceLineage(BaseModel):
+    """Per-resource lineage: which commit introduced this CDK construct, when
+    was it last modified, what file:line in the customer's IaC defines it.
+    Computed customer-side via `git blame` in record_deploy.py."""
+    resource_id: str
+    construct_id: str | None = None
+    file_path: str | None = None
+    line: int | None = None
+    introduced_by_commit_sha: str | None = None
+    introduced_commit_message: str | None = None
+    last_modified_by_commit_sha: str | None = None
+    last_modified_commit_message: str | None = None
+
+
 class DeployManifest(BaseModel):
     """POST body of /v1/ingest/deploy — sent by the GitHub Action in record mode."""
     commit_sha: str
@@ -64,6 +78,7 @@ class DeployManifest(BaseModel):
     services_touched: list[str] = Field(default_factory=list)
     iac_changes: list[IacChange] = Field(default_factory=list)
     deployed_resources: list[DeployedResource] = Field(default_factory=list)
+    resource_lineage: list[ResourceLineage] = Field(default_factory=list)
     tags_applied: bool = False
 
 

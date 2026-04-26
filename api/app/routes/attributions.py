@@ -448,6 +448,34 @@ def attribution_detail(
         meta["billing_active"] = gap_hours < 24
         meta["gap_hours"] = round(gap_hours, 1)
 
+    # Lineage: for each resource_id, look up the commit that introduced its IaC
+    # design. Customer-side this would be computed in record_deploy.py via
+    # `git blame`; here we read from the resource_lineage table which we
+    # back-populate with the same data.
+    if resource_ids:
+        for i in range(0, len(resource_ids), 100):
+            chunk = resource_ids[i:i + 100]
+            lin_rows = (
+                db.table("resource_lineage")
+                .select("resource_id,introduced_by_commit_sha,introduced_commit_message,"
+                        "last_modified_by_commit_sha,last_modified_commit_message,"
+                        "file_path,line,construct_id")
+                .in_("resource_id", chunk)
+                .execute()
+                .data or []
+            )
+            for ln in lin_rows:
+                meta = lifecycle.setdefault(ln["resource_id"], {})
+                meta["lineage"] = {
+                    "introduced_by_commit_sha": ln.get("introduced_by_commit_sha"),
+                    "introduced_commit_message": ln.get("introduced_commit_message"),
+                    "last_modified_by_commit_sha": ln.get("last_modified_by_commit_sha"),
+                    "last_modified_commit_message": ln.get("last_modified_commit_message"),
+                    "file_path": ln.get("file_path"),
+                    "line": ln.get("line"),
+                    "construct_id": ln.get("construct_id"),
+                }
+
     # Destroyed resources from this commit's deploy manifests' iac_changes.
     deploys_for_commit = (
         db.table("deploys")

@@ -257,7 +257,20 @@ export interface CommitAttributionDetail {
   plausible_candidates: string[];
   attributions: AttributionRow[];
   timeline: { resource_id: string; hour: string; cost_usd: number }[];
-  resource_lifecycle?: Record<string, { last_billed_hour: string; billing_active: boolean; gap_hours: number }>;
+  resource_lifecycle?: Record<string, {
+    last_billed_hour?: string;
+    billing_active?: boolean;
+    gap_hours?: number;
+    lineage?: {
+      introduced_by_commit_sha?: string | null;
+      introduced_commit_message?: string | null;
+      last_modified_by_commit_sha?: string | null;
+      last_modified_commit_message?: string | null;
+      file_path?: string | null;
+      line?: number | null;
+      construct_id?: string | null;
+    };
+  }>;
   destroyed_resources?: string[];
 }
 
