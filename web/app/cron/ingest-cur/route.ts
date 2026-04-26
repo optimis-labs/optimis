@@ -13,7 +13,16 @@
  */
 import { NextResponse } from "next/server";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/v1";
+// Fail loud in prod if the API URL isn't configured — silently falling back to
+// localhost would 500 the cron with no signal in logs.
+const API_BASE = (() => {
+  const fromEnv = process.env.NEXT_PUBLIC_API_URL;
+  if (fromEnv) return fromEnv;
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("NEXT_PUBLIC_API_URL is required in production");
+  }
+  return "http://localhost:8000/v1";
+})();
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -21,14 +30,6 @@ export const runtime = "nodejs";
 export const maxDuration = 300;
 
 export async function GET(req: Request) {
-  return handle(req);
-}
-
-export async function POST(req: Request) {
-  return handle(req);
-}
-
-async function handle(req: Request) {
   const cronSecret = process.env.CRON_SECRET;
   const apiKey = process.env.API_KEY;
 
@@ -50,18 +51,29 @@ async function handle(req: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const upstream = await fetch(`${API_BASE}/ingest/cur/run`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`,
-    },
-    cache: "no-store",
-  });
+  try {
+    const upstream = await fetch(`${API_BASE}/ingest/cur/run`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      cache: "no-store",
+    });
 
-  const text = await upstream.text();
-  return new NextResponse(text, {
-    status: upstream.status,
-    headers: { "Content-Type": "application/json" },
-  });
+    const text = await upstream.text();
+    return new NextResponse(text, {
+      status: upstream.status,
+      headers: { "Content-Type": "application/json" },
+    });
+  } catch (err) {
+    console.error("cron/ingest-cur upstream fetch failed", {
+      api_base: API_BASE,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return NextResponse.json(
+      { error: "Upstream fetch failed", detail: err instanceof Error ? err.message : String(err) },
+      { status: 502 },
+    );
+  }
 }
