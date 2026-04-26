@@ -87,7 +87,12 @@ class CommitAttributionDetail(BaseModel):
 
 def _window_for_range(range_: str) -> tuple[datetime, datetime, datetime]:
     """Return (window_start, window_end, prev_window_start)."""
-    days = {"7d": 7, "14d": 14, "30d": 30}.get(range_, 7)
+    if range_ == "all":
+        days = 3650  # 10 years, effectively "all"
+    elif range_.endswith("d") and range_[:-1].isdigit():
+        days = int(range_[:-1])
+    else:
+        days = 30
     now = datetime.now(tz=timezone.utc)
     window_end = now
     window_start = now - timedelta(days=days)
@@ -162,7 +167,7 @@ def list_attributions(
 
 @router.get("/spend-summary", response_model=SpendSummary)
 def spend_summary(
-    range: str = Query("7d", pattern="^(7d|14d|30d)$"),
+    range: str = Query("30d", pattern="^(\\d+d|all)$"),
     db: Client = Depends(get_db),
     org_id: str = Depends(get_current_org),
 ):

@@ -271,7 +271,7 @@ export const api = {
     },
     detail: (commitSha: string) =>
       req<CommitAttributionDetail>(`/attributions/${encodeURIComponent(commitSha)}`),
-    spendSummary: (range: "7d" | "14d" | "30d" = "7d") =>
+    spendSummary: (range: string = "30d") =>
       req<SpendSummaryData>(`/spend-summary?range=${range}`),
   },
   repos: {

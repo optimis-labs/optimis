@@ -18,7 +18,17 @@ import {
 } from "@/lib/api";
 import { useAuth } from "@/components/auth-provider";
 
-const RANGE_DAYS = 14;
+const RANGES: { value: string; label: string; days: number }[] = [
+  { value: "7d", label: "7d", days: 7 },
+  { value: "14d", label: "14d", days: 14 },
+  { value: "30d", label: "30d", days: 30 },
+  { value: "90d", label: "3mo", days: 90 },
+  { value: "180d", label: "6mo", days: 180 },
+  { value: "365d", label: "1yr", days: 365 },
+  { value: "all", label: "All", days: 3650 },
+];
+
+const DEFAULT_RANGE = "30d";
 const PALETTE = ["#22c55e", "#33d6a6", "#60a5fa", "#f59e0b", "#a78bfa", "#f472b6", "#34d399"];
 const BUCKET_LABEL: Record<string, string> = {
   A: "infra change",
@@ -129,6 +139,8 @@ function DashboardContent() {
   const searchParams = useSearchParams();
   const { loading: authLoading, accessToken } = useAuth();
   const selectedRepo = searchParams.get("repo");
+  const [range, setRange] = useState<string>(searchParams.get("range") ?? DEFAULT_RANGE);
+  const rangeMeta = RANGES.find((r) => r.value === range) ?? RANGES[2];
 
   const [spend, setSpend] = useState<SpendSummaryData | null>(null);
   const [services, setServices] = useState<ServiceCostSummary[]>([]);
@@ -144,13 +156,13 @@ function DashboardContent() {
     setError(null);
 
     const since = new Date();
-    since.setDate(since.getDate() - RANGE_DAYS);
+    since.setDate(since.getDate() - rangeMeta.days);
     const fromIso = since.toISOString();
 
     Promise.all([
-      api.attributions.spendSummary("14d").catch((): SpendSummaryData | null => null),
-      api.costs.overview(selectedRepo ?? "", `${RANGE_DAYS}d`).catch((): ServiceCostSummary[] => []),
-      api.attributions.list({ from: fromIso, limit: 500 }).catch((): AttributionRow[] => []),
+      api.attributions.spendSummary(range).catch((): SpendSummaryData | null => null),
+      api.costs.overview(selectedRepo ?? "", range).catch((): ServiceCostSummary[] => []),
+      api.attributions.list({ from: fromIso, limit: 1000 }).catch((): AttributionRow[] => []),
       api.repos.list().then((r) => r.length).catch(() => 0),
       api.aws.status().then((s) => s.connected).catch(() => null),
     ]).then(([sp, cs, attrs, rc, aws]) => {
@@ -164,10 +176,13 @@ function DashboardContent() {
       setError(String(e));
       setLoading(false);
     });
-  }, [authLoading, accessToken, selectedRepo]);
+  }, [authLoading, accessToken, selectedRepo, range, rangeMeta.days]);
 
   const commits = useMemo(() => aggregateCommits(attributions), [attributions]);
-  const timeline = useMemo(() => buildTimeline(services, RANGE_DAYS), [services]);
+  const timeline = useMemo(
+    () => buildTimeline(services, rangeMeta.days),
+    [services, rangeMeta.days],
+  );
 
   if (authLoading || loading) return <DashboardSkeleton />;
   if (reposCount === 0) return <NoRepos />;
@@ -181,17 +196,20 @@ function DashboardContent() {
 
   return (
     <div className="px-6 md:px-10 py-8 max-w-[1400px] mx-auto space-y-6">
-      <div className="animate-fade-in-up stagger-1">
-        <div className="flex items-center gap-2 mb-1.5">
-          <span className="h-px w-6 bg-gradient-to-r from-primary to-accent-secondary" />
-          <span className="text-[10px] text-primary uppercase tracking-[0.2em] font-mono font-medium">
-            {selectedRepo ?? "All repos"}
-          </span>
+      <div className="animate-fade-in-up stagger-1 flex items-end justify-between flex-wrap gap-4">
+        <div>
+          <div className="flex items-center gap-2 mb-1.5">
+            <span className="h-px w-6 bg-gradient-to-r from-primary to-accent-secondary" />
+            <span className="text-[10px] text-primary uppercase tracking-[0.2em] font-mono font-medium">
+              {selectedRepo ?? "All repos"}
+            </span>
+          </div>
+          <h1 className="text-3xl font-bold text-foreground tracking-tight">Cost attribution</h1>
+          <p className="text-sm text-muted-foreground mt-1 font-mono">
+            {rangeMeta.label === "All" ? "All time" : `${rangeMeta.label} window`} · what your commits drove
+          </p>
         </div>
-        <h1 className="text-3xl font-bold text-foreground tracking-tight">Cost attribution</h1>
-        <p className="text-sm text-muted-foreground mt-1 font-mono">
-          {RANGE_DAYS}-day window · what your commits drove
-        </p>
+        <RangeSelector value={range} onChange={setRange} />
       </div>
 
       <Hero
@@ -200,6 +218,7 @@ function DashboardContent() {
         topCommit={topCommit}
         infraSpend={buckets.A ?? 0}
         baselineSpend={buckets.C ?? 0}
+        rangeLabel={rangeMeta.label === "All" ? "All time" : rangeMeta.label}
       />
 
       <p className="text-[11px] text-muted-foreground font-mono leading-relaxed -mt-2">
@@ -217,7 +236,7 @@ function DashboardContent() {
         attributedCommits={commits.length}
       />
 
-      <Section title="Total AWS spend over time" subtitle={`Per-service · last ${RANGE_DAYS} days · raw billing`}>
+      <Section title="Total AWS spend over time" subtitle={`Per-service · ${rangeMeta.label === "All" ? "all time" : "last " + rangeMeta.label} · raw billing`}>
         {services.length === 0 ? (
           <EmptyChart message="No tagged service costs yet — Lambda + S3 with optimis:service tags will populate within 24h of next CUR cycle." />
         ) : (
@@ -263,7 +282,7 @@ function DashboardContent() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         <Section
           title="Commits driving cost"
-          subtitle={`${commits.length} attributed in last ${RANGE_DAYS} days`}
+          subtitle={`${commits.length} attributed in ${rangeMeta.label === "All" ? "all time" : "last " + rangeMeta.label}`}
           className="lg:col-span-2"
           dense
         >
@@ -279,7 +298,7 @@ function DashboardContent() {
         <div className="space-y-5">
           <Section
             title="Your services"
-            subtitle={`${RANGE_DAYS}d total · tagged via optimis:service`}
+            subtitle={`${rangeMeta.label} total · tagged via optimis:service`}
           >
             {(() => {
               const userServices = services.filter((s) => !isAwsServiceCode(s.service_id));
@@ -304,7 +323,7 @@ function DashboardContent() {
 
           <Section
             title="Untagged AWS spend"
-            subtitle={`${RANGE_DAYS}d total · shared infra (no service tag)`}
+            subtitle={`${rangeMeta.label} total · shared infra (no service tag)`}
           >
             {(() => {
               const awsCodes = services.filter((s) => isAwsServiceCode(s.service_id));
@@ -331,11 +350,34 @@ function DashboardContent() {
   );
 }
 
+function RangeSelector({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return (
+    <div className="inline-flex items-center rounded-[var(--radius-sm)] border border-border bg-card overflow-hidden">
+      {RANGES.map((r) => {
+        const active = r.value === value;
+        return (
+          <button
+            key={r.value}
+            onClick={() => onChange(r.value)}
+            className={`px-3 py-1.5 text-xs font-mono transition-colors ${
+              active
+                ? "bg-primary/10 text-primary"
+                : "text-muted-foreground hover:text-foreground hover:bg-muted/40"
+            }`}
+          >
+            {r.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function Hero({
-  total, pct, topCommit, infraSpend, baselineSpend,
+  total, pct, topCommit, infraSpend, baselineSpend, rangeLabel,
 }: {
   total: number; pct: number; topCommit?: CommitImpact;
-  infraSpend: number; baselineSpend: number;
+  infraSpend: number; baselineSpend: number; rangeLabel: string;
 }) {
   return (
     <div className="bg-card rounded-[var(--radius)] border border-border overflow-hidden relative animate-fade-in-up stagger-2">
@@ -343,7 +385,7 @@ function Hero({
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-0">
         <div className="lg:col-span-3 p-7 border-b lg:border-b-0 lg:border-r border-border">
           <p className="text-[10px] text-muted-foreground font-mono uppercase tracking-widest mb-2">
-            Attributable spend · {RANGE_DAYS}d
+            Attributable spend · {rangeLabel}
           </p>
           <div className="flex items-baseline gap-3 flex-wrap">
             <span className="text-5xl font-extrabold text-primary glow-text font-mono tabular-nums">

@@ -10,7 +10,9 @@ router = APIRouter(tags=["costs"])
 
 
 def _parse_range(range_str: str) -> int:
-    if range_str.endswith("d"):
+    if range_str == "all":
+        return 3650
+    if range_str.endswith("d") and range_str[:-1].isdigit():
         return int(range_str[:-1])
     return 30
 
