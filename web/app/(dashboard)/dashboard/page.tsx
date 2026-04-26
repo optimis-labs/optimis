@@ -29,7 +29,7 @@ const RANGES: { value: string; label: string; days: number }[] = [
 ];
 
 const DEFAULT_RANGE = "30d";
-const PALETTE = ["#22c55e", "#33d6a6", "#60a5fa", "#f59e0b", "#a78bfa", "#f472b6", "#34d399"];
+const PALETTE = ["#00f5a0", "#33d6a6", "#60a5fa", "#f59e0b", "#a78bfa", "#f472b6", "#34d399"];
 const BUCKET_LABEL: Record<string, string> = {
   A: "infra change",
   B: "service usage",
@@ -272,7 +272,7 @@ function DashboardContent() {
                   tickFormatter={(v) => fmtMoney(v as number, 2)}
                   width={64}
                 />
-                <Tooltip content={<ChartTooltip />} cursor={{ stroke: "#22c55e", strokeOpacity: 0.3 }} />
+                <Tooltip content={<ChartTooltip />} cursor={{ stroke: "#00f5a0", strokeOpacity: 0.3 }} />
                 {services.map((s, i) => (
                   <Area
                     key={s.service_id}
@@ -649,7 +649,7 @@ function NoRepos() {
         </p>
         <Link
           href="/repos"
-          className="inline-flex items-center gap-2 px-5 py-2.5 bg-primary text-primary-foreground rounded-[var(--radius-sm)] text-sm font-medium hover:shadow-[0_0_20px_rgba(34,197,94,0.3)] transition-all"
+          className="inline-flex items-center gap-2 px-5 py-2.5 bg-primary text-primary-foreground rounded-[var(--radius-sm)] text-sm font-medium hover:shadow-[0_0_20px_rgba(0,245,160,0.3)] transition-all"
         >
           <GitBranch className="h-4 w-4" /> Connect repo
         </Link>

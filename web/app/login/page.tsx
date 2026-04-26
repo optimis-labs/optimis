@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { Activity } from "lucide-react";
 
 export default function LoginPage() {
   const [email, setEmail] = useState("");
@@ -53,17 +52,44 @@ export default function LoginPage() {
   return (
     <div className="min-h-screen flex items-center justify-center bg-background dot-grid">
       <div className="w-full max-w-sm">
-        {/* Logo */}
-        <div className="flex items-center justify-center gap-3 mb-8">
-          <div className="relative">
-            <div className="h-10 w-10 bg-primary/10 border border-primary/30 rounded-[var(--radius-sm)] flex items-center justify-center">
-              <Activity className="h-5 w-5 text-primary" />
-            </div>
-            <div className="absolute -top-0.5 -right-0.5 h-2 w-2 bg-primary rounded-full animate-pulse" />
-          </div>
-          <span className="font-mono font-bold text-foreground text-xl tracking-tight">
-            optimis<span className="text-primary">.</span>
-          </span>
+        {/* Wordmark */}
+        <div className="flex items-center justify-center mb-8">
+          <svg
+            width="280"
+            height="56"
+            viewBox="0 0 600 200"
+            xmlns="http://www.w3.org/2000/svg"
+            aria-label="optimis"
+          >
+            <defs>
+              <filter id="login-glow" x="-50%" y="-50%" width="200%" height="200%">
+                <feGaussianBlur stdDeviation="4" result="b" />
+                <feMerge>
+                  <feMergeNode in="b" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+            </defs>
+            <polyline
+              points="20,100 80,100 100,100 120,40 140,160 160,90 180,100 220,100"
+              fill="none"
+              stroke="#00f5a0"
+              strokeWidth="4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              filter="url(#login-glow)"
+            />
+            <text
+              x="240"
+              y="120"
+              fontFamily="Georgia, 'Times New Roman', serif"
+              fontSize="72"
+              fill="#e6e6e6"
+              letterSpacing="2"
+            >
+              optimis
+            </text>
+          </svg>
         </div>
 
         <div className="bg-card rounded-[var(--radius)] border border-border p-6 relative overflow-hidden">
@@ -115,7 +141,7 @@ export default function LoginPage() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full px-4 py-2.5 bg-primary text-primary-foreground rounded-[var(--radius-sm)] text-sm font-medium hover:shadow-[0_0_20px_rgba(34,197,94,0.3)] disabled:opacity-50 transition-all"
+              className="w-full px-4 py-2.5 bg-primary text-primary-foreground rounded-[var(--radius-sm)] text-sm font-medium hover:shadow-[0_0_20px_rgba(0,245,160,0.3)] disabled:opacity-50 transition-all"
             >
               {loading
                 ? "..."

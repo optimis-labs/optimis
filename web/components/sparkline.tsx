@@ -7,7 +7,7 @@ interface SparklineProps {
   color?: string;
 }
 
-export function Sparkline({ data, color = "#22c55e" }: SparklineProps) {
+export function Sparkline({ data, color = "#00f5a0" }: SparklineProps) {
   const points = data.map((v, i) => ({ i, v }));
   return (
     <ResponsiveContainer width={100} height={36}>

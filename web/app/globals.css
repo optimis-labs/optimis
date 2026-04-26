@@ -1,26 +1,26 @@
 @import "tailwindcss";
 
 :root {
-  --background: #09090f;
-  --foreground: #e4e8ed;
-  --card: #131318;
-  --muted: #1d1d20;
+  --background: #000000;
+  --foreground: #e6e6e6;
+  --card: #0e0e10;
+  --muted: #141416;
   --muted-foreground: #6e7681;
-  --secondary: #212125;
+  --secondary: #1a1a1d;
   --secondary-foreground: #ced4dc;
-  --primary: #22c55e;
-  --primary-foreground: #09090f;
-  --border: #2b2b2f;
-  --input: #2b2b2f;
+  --primary: #00f5a0;
+  --primary-foreground: #000000;
+  --border: #222226;
+  --input: #222226;
   --destructive: #ef4444;
-  --ring: #22c55e;
-  --accent-secondary: #33d6a6;
+  --ring: #00f5a0;
+  --accent-secondary: #33ffc7;
   --warning: #fbbf24;
   --radius: 0.75rem;
   --radius-md: calc(0.75rem - 2px);
   --radius-sm: calc(0.75rem - 4px);
-  --glow: 0 0 40px hsl(152 76% 52% / 0.15);
-  --glow-strong: 0 0 80px hsl(152 76% 52% / 0.25);
+  --glow: 0 0 40px hsl(158 100% 48% / 0.15);
+  --glow-strong: 0 0 80px hsl(158 100% 48% / 0.25);
 }
 
 @theme inline {
@@ -74,11 +74,11 @@ body {
 
 /* ── Green glow text ─────────────────────────────────────────── */
 .glow-text {
-  text-shadow: 0 0 10px rgba(34, 197, 94, 0.4), 0 0 40px rgba(34, 197, 94, 0.1);
+  text-shadow: 0 0 10px rgba(0, 245, 160, 0.4), 0 0 40px rgba(0, 245, 160, 0.1);
 }
 
 .glow-text-subtle {
-  text-shadow: 0 0 8px rgba(34, 197, 94, 0.2);
+  text-shadow: 0 0 8px rgba(0, 245, 160, 0.2);
 }
 
 /* ── Card hover glow ─────────────────────────────────────────── */
@@ -87,7 +87,7 @@ body {
 }
 .card-glow:hover {
   box-shadow: var(--glow);
-  border-color: rgba(34, 197, 94, 0.2);
+  border-color: rgba(0, 245, 160, 0.2);
 }
 
 /* ── Staggered entrance animations ───────────────────────────── */
@@ -184,6 +184,6 @@ body {
 
 /* ── Selection ───────────────────────────────────────────────── */
 ::selection {
-  background: rgba(34, 197, 94, 0.25);
+  background: rgba(0, 245, 160, 0.25);
   color: var(--foreground);
 }

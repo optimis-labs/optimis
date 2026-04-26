@@ -185,7 +185,7 @@ function ReposPageContent() {
         <button
           onClick={openPicker}
           disabled={saving}
-          className="flex items-center gap-2 px-5 py-2.5 bg-primary text-primary-foreground rounded-[var(--radius-sm)] text-sm font-medium hover:shadow-[0_0_20px_rgba(34,197,94,0.3)] disabled:opacity-50 transition-all"
+          className="flex items-center gap-2 px-5 py-2.5 bg-primary text-primary-foreground rounded-[var(--radius-sm)] text-sm font-medium hover:shadow-[0_0_20px_rgba(0,245,160,0.3)] disabled:opacity-50 transition-all"
         >
           <Plus className="h-4 w-4" /> Connect Repo
         </button>

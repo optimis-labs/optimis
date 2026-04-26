@@ -189,12 +189,12 @@ function CommitDetailPageContent({ params }: { params: Promise<{ sha: string }> 
                   {detail.deployed_at && (
                     <ReferenceLine
                       x={new Date(detail.deployed_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit" })}
-                      stroke="#22c55e"
+                      stroke="#00f5a0"
                       strokeDasharray="4 4"
-                      label={{ value: "deploy", position: "insideTop", fontSize: 10, fill: "#22c55e" }}
+                      label={{ value: "deploy", position: "insideTop", fontSize: 10, fill: "#00f5a0" }}
                     />
                   )}
-                  <Area type="monotone" dataKey="cost_usd" stroke="#22c55e" fill="#22c55e" fillOpacity={0.18} strokeWidth={2} />
+                  <Area type="monotone" dataKey="cost_usd" stroke="#00f5a0" fill="#00f5a0" fillOpacity={0.18} strokeWidth={2} />
                 </AreaChart>
               </ResponsiveContainer>
             </div>
@@ -210,7 +210,7 @@ function CommitDetailPageContent({ params }: { params: Promise<{ sha: string }> 
   );
 }
 
-const PALETTE = ["#22c55e", "#33d6a6", "#60a5fa", "#f59e0b", "#a78bfa", "#f472b6", "#34d399"];
+const PALETTE = ["#00f5a0", "#33d6a6", "#60a5fa", "#f59e0b", "#a78bfa", "#f472b6", "#34d399"];
 
 function CostContribution({ attributions }: { attributions: AttributionRow[] }) {
   const map = new Map<string, number>();
@@ -252,7 +252,7 @@ function CostContribution({ attributions }: { attributions: AttributionRow[] }) 
               interval={0}
             />
             <Tooltip
-              cursor={{ fill: "rgba(34,197,94,0.06)" }}
+              cursor={{ fill: "rgba(0,245,160,0.06)" }}
               contentStyle={{ background: "#131318", border: "1px solid #2b2b2f", fontSize: 12, borderRadius: 6 }}
               formatter={(v) => [fmt$(typeof v === "number" ? v : Number(v ?? 0)), "attributed"]}
             />

@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Activity, GitBranch, ChevronDown, Plus } from "lucide-react";
+import { GitBranch, ChevronDown, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { api, type ConnectedRepo } from "@/lib/api";
 import { useAuth } from "@/components/auth-provider";
@@ -11,7 +11,7 @@ import { UserMenu } from "@/components/user-menu";
 
 export function TopNav() {
   return (
-    <Suspense fallback={<div className="h-14 border-b border-border bg-card/80 backdrop-blur-sm" />}>
+    <Suspense fallback={<div className="h-16 border-b border-border bg-card/80 backdrop-blur-sm" />}>
       <TopNavContent />
     </Suspense>
   );
@@ -54,19 +54,46 @@ function TopNavContent() {
   ];
 
   return (
-    <header className="sticky top-0 z-30 h-14 border-b border-border bg-card/85 backdrop-blur-sm">
+    <header className="sticky top-0 z-30 h-16 border-b border-border bg-card/85 backdrop-blur-sm">
       <div className="h-px bg-gradient-to-r from-primary/40 via-accent-secondary/15 to-transparent" />
       <div className="h-full px-6 flex items-center gap-6">
-        <Link href="/dashboard" className="flex items-center gap-2.5 group">
-          <div className="relative">
-            <div className="h-7 w-7 bg-primary/10 border border-primary/30 rounded-[var(--radius-sm)] flex items-center justify-center">
-              <Activity className="h-3.5 w-3.5 text-primary" />
-            </div>
-            <div className="absolute -top-0.5 -right-0.5 h-1.5 w-1.5 bg-primary rounded-full animate-pulse" />
-          </div>
-          <span className="font-mono font-bold text-foreground text-sm tracking-tight">
-            optimis<span className="text-primary">.</span>
-          </span>
+        <Link href="/dashboard" className="flex items-center group">
+          <svg
+            width="220"
+            height="44"
+            viewBox="0 0 600 200"
+            xmlns="http://www.w3.org/2000/svg"
+            aria-label="optimis"
+          >
+            <defs>
+              <filter id="glow-wordmark" x="-50%" y="-50%" width="200%" height="200%">
+                <feGaussianBlur stdDeviation="4" result="coloredBlur"/>
+                <feMerge>
+                  <feMergeNode in="coloredBlur"/>
+                  <feMergeNode in="SourceGraphic"/>
+                </feMerge>
+              </filter>
+            </defs>
+            <polyline
+              points="20,100 80,100 100,100 120,40 140,160 160,90 180,100 220,100"
+              fill="none"
+              stroke="#00f5a0"
+              strokeWidth="4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              filter="url(#glow-wordmark)"
+            />
+            <text
+              x="240"
+              y="120"
+              fontFamily="Georgia, 'Times New Roman', serif"
+              fontSize="72"
+              fill="#e6e6e6"
+              letterSpacing="2"
+            >
+              optimis
+            </text>
+          </svg>
         </Link>
 
         {accessToken && repos.length > 0 && (
