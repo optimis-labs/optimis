@@ -159,6 +159,7 @@ function DashboardContent() {
     const since = new Date();
     since.setDate(since.getDate() - rangeMeta.days);
     const fromIso = since.toISOString();
+    let cancelled = false;
     const controller = new AbortController();
     const { signal } = controller;
 
@@ -184,6 +185,7 @@ function DashboardContent() {
         return null;
       }),
     ]).then(([sp, cs, attrs, rc, aws]) => {
+      if (cancelled) return;
       setSpend(sp);
       setServices(cs);
       setAttributions(attrs);
@@ -191,12 +193,16 @@ function DashboardContent() {
       setAwsConnected(aws);
       setLoading(false);
     }).catch((e) => {
+      if (cancelled) return;
       if (e instanceof DOMException && e.name === "AbortError") return;
       setError(String(e));
       setLoading(false);
     });
 
-    return () => controller.abort();
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
   }, [authLoading, accessToken, selectedRepo, range, rangeMeta.days]);
 
   const commits = useMemo(() => aggregateCommits(attributions), [attributions]);

@@ -123,15 +123,20 @@ function CommitDetailPageContent({ params }: { params: Promise<{ sha: string }> 
     if (!accessToken) { setLoading(false); return; }
     setLoading(true);
     setError(null);
+    let cancelled = false;
     const controller = new AbortController();
     api.attributions.detail(sha, controller.signal)
-      .then(setDetail)
-      .catch(e => {
+      .then((d) => { if (!cancelled) setDetail(d); })
+      .catch((e) => {
+        if (cancelled) return;
         if (e instanceof DOMException && e.name === "AbortError") return;
         setError(String(e));
       })
-      .finally(() => setLoading(false));
-    return () => controller.abort();
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
   }, [sha, authLoading, accessToken]);
 
   if (authLoading || loading) {
@@ -235,6 +240,17 @@ function CommitDetailPageContent({ params }: { params: Promise<{ sha: string }> 
             <div className="text-[11px] text-muted-foreground font-mono mt-1">
               Cause: <span className="text-foreground/80">{({"A": "infra change", "B": "service usage", "C": "baseline drift", "ambiguous": "co-deployed commits"} as Record<string, string>)[detail.bucket] ?? detail.bucket}</span>
             </div>
+            {(() => {
+              const lc = detail.resource_lifecycle ?? {};
+              const total = Object.keys(lc).length;
+              const destroyed = Object.values(lc).filter((l) => !l.billing_active).length;
+              if (total === 0 || destroyed === 0) return null;
+              return (
+                <div className="mt-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-[var(--radius-sm)] bg-warning/10 border border-warning/30 text-[10px] font-mono uppercase tracking-wider text-warning">
+                  {destroyed} of {total} resources destroyed
+                </div>
+              );
+            })()}
           </div>
         </div>
 
@@ -606,6 +622,9 @@ function ServiceGroupRow({ g, lifecycle }: { g: ServiceGroup; lifecycle?: Lifecy
   const resources = Array.from(g.resources.entries()).sort(
     (a, b) => Math.abs(b[1].total) - Math.abs(a[1].total),
   );
+  const destroyedCount = lifecycle
+    ? resources.filter(([rid]) => lifecycle[rid] && !lifecycle[rid].billing_active).length
+    : 0;
   return (
     <div className="border-b border-border last:border-b-0">
       <button
@@ -622,6 +641,14 @@ function ServiceGroupRow({ g, lifecycle }: { g: ServiceGroup; lifecycle?: Lifecy
           <span className="text-[10px] text-muted-foreground font-mono">
             {g.resources.size} resource{g.resources.size !== 1 ? "s" : ""} · {g.hours} hour{g.hours !== 1 ? "s" : ""}
           </span>
+          {destroyedCount > 0 && (
+            <span
+              className="inline-flex items-center gap-1 px-1.5 py-px rounded-[var(--radius-sm)] bg-warning/10 border border-warning/30 text-[9px] font-mono uppercase tracking-wider text-warning"
+              title={`${destroyedCount} of ${g.resources.size} resources are no longer in your AWS bill (destroyed)`}
+            >
+              {destroyedCount} destroyed
+            </span>
+          )}
         </div>
         <div className="col-span-3 flex items-center text-[10px] text-muted-foreground font-mono uppercase tracking-wider">
           {open ? "click to collapse" : "click to expand"}
