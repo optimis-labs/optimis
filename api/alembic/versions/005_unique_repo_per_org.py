@@ -35,7 +35,12 @@ def upgrade() -> None:
         ["github_full_name"],
     )
     # The composite (org_id, github_full_name) UNIQUE is now redundant.
-    op.drop_constraint("uq_connected_repos", "connected_repos", type_="unique")
+    # Postgres auto-named the constraint when migration 002 created it.
+    op.drop_constraint(
+        "connected_repos_org_id_github_full_name_key",
+        "connected_repos",
+        type_="unique",
+    )
 
 
 def downgrade() -> None:
