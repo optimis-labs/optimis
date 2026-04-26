@@ -129,14 +129,27 @@ def compute_attributions(
     for r in rc_rows:
         groups.setdefault((r.resource_id, r.hour), []).append(r)
 
+    # Earliest hour each resource appears in this attribution window. Used
+    # below to defend against false-positive iac_create claims when a resource
+    # was visible before the deploy that supposedly created it.
+    first_seen_in_window: dict[str, datetime] = {}
+    for r in rc_rows:
+        cur = first_seen_in_window.get(r.resource_id)
+        if cur is None or r.hour < cur:
+            first_seen_in_window[r.resource_id] = r.hour
+
     out: list[dict[str, Any]] = []
     for (resource_id, hour), rows in sorted(groups.items()):
         total_cost = sum(r.cost_usd for r in rows)
         dow, hod = _hour_of_week(hour)
         prior = baselines.get((resource_id, dow, hod))
+        # Pre-compute the resource's history pool — used both for fallback
+        # baseline AND for distinguishing genuinely-new resources from
+        # pre-existing ones. A resource with ANY history isn't a creation.
+        fallback_pool = [v for (rid, _, _), v in baselines.items() if rid == resource_id]
+        has_history = bool(fallback_pool)
         if prior is None:
             # <14d history — fall back to overall median for this resource
-            fallback_pool = [v for (rid, _, _), v in baselines.items() if rid == resource_id]
             prior = statistics.median(fallback_pool) if fallback_pool else 0.0
         delta = total_cost - prior
 
@@ -165,22 +178,31 @@ def compute_attributions(
             continue
 
         # --- Path 2: Bucket A — iac_create on resource newly appearing -----
-        iac_lookback_start = hour - IAC_LOOKBACK
-        creators = _resource_creators(resource_id, deploys, iac_lookback_start, hour + timedelta(seconds=1))
-        if creators:
-            # New resource: attribute entire cost to earliest creator
-            creator = min(creators, key=lambda d: d.deployed_at)
-            out.append(_new_attr(
-                org_id=org_id,
-                commit_sha=creator.commit_sha,
-                resource_id=resource_id,
-                hour=hour,
-                cost_delta_usd=round(total_cost, 6),
-                method="iac_create",
-                confidence="HIGH",
-                bucket="A",
-            ))
-            continue
+        # ONLY claim iac_create when the resource is genuinely new. A resource
+        # is genuinely new iff it has no billing history (baseline pool empty)
+        # AND no rows in the attribution window prior to the deploy that
+        # supposedly created it. A resource that appeared in CUR before the
+        # deploy was modified, not created.
+        if not has_history:
+            iac_lookback_start = hour - IAC_LOOKBACK
+            creators = _resource_creators(resource_id, deploys, iac_lookback_start, hour + timedelta(seconds=1))
+            if creators:
+                creator = min(creators, key=lambda d: d.deployed_at)
+                first_seen = first_seen_in_window.get(resource_id)
+                pre_existed = first_seen is not None and first_seen < creator.deployed_at
+                if not pre_existed:
+                    # Genuinely new resource — attribute total to earliest creator
+                    out.append(_new_attr(
+                        org_id=org_id,
+                        commit_sha=creator.commit_sha,
+                        resource_id=resource_id,
+                        hour=hour,
+                        cost_delta_usd=round(total_cost, 6),
+                        method="iac_create",
+                        confidence="HIGH",
+                        bucket="A",
+                    ))
+                    continue
 
         # --- Path 3: Bucket B — deploys to existing resource ---------------
         deploy_lookback_start = hour - DEPLOY_LOOKBACK
