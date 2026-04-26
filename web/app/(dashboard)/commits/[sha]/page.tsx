@@ -154,14 +154,38 @@ function CommitDetailPageContent({ params }: { params: Promise<{ sha: string }> 
   const conf = CONFIDENCE_STYLES[detail.confidence];
   const ConfIcon = conf.icon;
 
-  // Build unified timeline per hour, summed across resources
-  const byHour = new Map<string, number>();
+  // Per-resource timeline, palette-matched with the cost-contribution bar chart.
+  // Show top 6 resources individually, lump the rest into "other".
+  const totalsByResource = new Map<string, number>();
   for (const t of detail.timeline) {
-    byHour.set(t.hour, (byHour.get(t.hour) ?? 0) + t.cost_usd);
+    totalsByResource.set(t.resource_id, (totalsByResource.get(t.resource_id) ?? 0) + t.cost_usd);
   }
-  const chartData = Array.from(byHour.entries())
+  const orderedResources = Array.from(totalsByResource.entries()).sort((a, b) => b[1] - a[1]);
+  const TOP_N = 6;
+  const topResources = orderedResources.slice(0, TOP_N).map(([rid]) => rid);
+  const otherResources = new Set(orderedResources.slice(TOP_N).map(([rid]) => rid));
+
+  const seriesByHour = new Map<string, Record<string, number>>();
+  for (const t of detail.timeline) {
+    const row = seriesByHour.get(t.hour) ?? {};
+    const key = otherResources.has(t.resource_id) ? "__other__" : t.resource_id;
+    row[key] = (row[key] ?? 0) + t.cost_usd;
+    seriesByHour.set(t.hour, row);
+  }
+  const chartData = Array.from(seriesByHour.entries())
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([hour, cost]) => ({ hour, cost_usd: cost, label: new Date(hour).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit" }) }));
+    .map(([hour, row]) => ({
+      hour,
+      ...row,
+      label: new Date(hour).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit" }),
+    }));
+  const seriesKeys: string[] = [...topResources, ...(otherResources.size > 0 ? ["__other__"] : [])];
+  const seriesColor = (key: string, idx: number) =>
+    key === "__other__" ? "#6e7681" : PALETTE[idx % PALETTE.length];
+  const seriesLabel = (key: string) =>
+    key === "__other__" ? `+${otherResources.size} other resource${otherResources.size !== 1 ? "s" : ""}` : prettyResource(key);
+  const earliestHour = chartData[0]?.hour;
+  const latestHour = chartData[chartData.length - 1]?.hour;
 
   return (
     <div className="p-6 md:p-10 space-y-6 max-w-[1400px] mx-auto">
@@ -242,24 +266,30 @@ function CommitDetailPageContent({ params }: { params: Promise<{ sha: string }> 
         {chartData.length > 0 && (
           <div className="bg-card rounded-[var(--radius)] border border-border p-6 lg:col-span-2">
             <div className="text-[10px] text-muted-foreground uppercase tracking-widest font-mono mb-1">
-              Resource cost timeline · actual hourly billing
+              Resource cost timeline · per-resource hourly billing
             </div>
-            <p className="text-[11px] text-muted-foreground/80 font-mono mb-4 leading-relaxed">
-              Actual AWS hourly cost for the resources this commit touched, 24h before → 48h after deploy.
-              The attributed Δ above is this cost <em className="not-italic">minus the resource's historical baseline</em> at the same hour-of-week —
-              positive Δ doesn't mean cost went up on the chart, it means cost was higher than usual for those hours.
+            <p className="text-[11px] text-muted-foreground/80 font-mono mb-3 leading-relaxed">
+              AWS hourly cost for each resource this commit touched, stacked. Window is anchored
+              on the earliest attributed hour ({earliestHour ? new Date(earliestHour).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit" }) : "—"} → {latestHour ? new Date(latestHour).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit" }) : "—"}).
+              Colors match the &quot;cost contribution&quot; bar chart on the right.
             </p>
             <div className="h-60">
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={chartData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#2b2b2f" vertical={false} />
+                <AreaChart data={chartData} margin={{ top: 8, right: 12, left: -8, bottom: 0 }}>
+                  <defs>
+                    {seriesKeys.map((key, idx) => (
+                      <linearGradient key={key} id={`grad-${idx}`} x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor={seriesColor(key, idx)} stopOpacity={0.55} />
+                        <stop offset="100%" stopColor={seriesColor(key, idx)} stopOpacity={0.05} />
+                      </linearGradient>
+                    ))}
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#222226" vertical={false} />
                   <XAxis dataKey="label" stroke="#6e7681" fontSize={11} tickLine={false} axisLine={false} />
-                  <YAxis stroke="#6e7681" fontSize={11} tickLine={false} axisLine={false} tickFormatter={v => fmt$(v)} width={64} />
+                  <YAxis stroke="#6e7681" fontSize={11} tickLine={false} axisLine={false} tickFormatter={v => fmt$(v)} width={72} />
                   <Tooltip
-                    contentStyle={{ background: "#0e0e10", border: "1px solid #222226", fontSize: 12, borderRadius: 6, color: "#e6e6e6" }}
-                    labelStyle={{ color: "#e6e6e6" }}
-                    itemStyle={{ color: "#e6e6e6" }}
-                    formatter={(v) => [fmt$(typeof v === "number" ? v : Number(v ?? 0)), "cost"]}
+                    cursor={{ stroke: "#00f5a0", strokeOpacity: 0.3 }}
+                    content={<TimelineTooltip seriesKeys={seriesKeys} seriesColor={seriesColor} seriesLabel={seriesLabel} />}
                   />
                   {detail.deployed_at && (
                     <ReferenceLine
@@ -269,9 +299,30 @@ function CommitDetailPageContent({ params }: { params: Promise<{ sha: string }> 
                       label={{ value: "deploy", position: "insideTop", fontSize: 10, fill: "#00f5a0" }}
                     />
                   )}
-                  <Area type="monotone" dataKey="cost_usd" stroke="#00f5a0" fill="#00f5a0" fillOpacity={0.18} strokeWidth={2} />
+                  {seriesKeys.map((key, idx) => (
+                    <Area
+                      key={key}
+                      type="monotone"
+                      dataKey={key}
+                      stackId="1"
+                      stroke={seriesColor(key, idx)}
+                      strokeWidth={1.5}
+                      fill={`url(#grad-${idx})`}
+                    />
+                  ))}
                 </AreaChart>
               </ResponsiveContainer>
+            </div>
+            {/* Legend */}
+            <div className="grid grid-cols-2 gap-x-4 gap-y-1 mt-3 pt-3 border-t border-border">
+              {seriesKeys.map((key, idx) => (
+                <div key={key} className="flex items-center gap-2 text-[11px] font-mono min-w-0">
+                  <span className="h-2 w-2 rounded-full shrink-0" style={{ backgroundColor: seriesColor(key, idx) }} />
+                  <span className="text-muted-foreground truncate" title={key === "__other__" ? "All other resources" : key}>
+                    {seriesLabel(key)}
+                  </span>
+                </div>
+              ))}
             </div>
           </div>
         )}
@@ -286,6 +337,42 @@ function CommitDetailPageContent({ params }: { params: Promise<{ sha: string }> 
 }
 
 const PALETTE = ["#00f5a0", "#33d6a6", "#60a5fa", "#f59e0b", "#a78bfa", "#f472b6", "#34d399"];
+
+function TimelineTooltip({
+  active, payload, label,
+  seriesKeys, seriesColor, seriesLabel,
+}: {
+  active?: boolean;
+  payload?: Array<{ name: string; value: number; color: string }>;
+  label?: string;
+  seriesKeys: string[];
+  seriesColor: (key: string, idx: number) => string;
+  seriesLabel: (key: string) => string;
+}) {
+  if (!active || !payload || payload.length === 0) return null;
+  const total = payload.reduce((s, p) => s + (p.value ?? 0), 0);
+  return (
+    <div className="bg-card border border-border rounded-[var(--radius-sm)] px-3 py-2 shadow-lg backdrop-blur-sm">
+      <p className="text-[10px] font-mono text-muted-foreground uppercase tracking-wider mb-1">{label}</p>
+      <p className="text-base font-mono text-primary mb-2 tabular-nums">{fmt$(total)}</p>
+      <div className="space-y-0.5 min-w-[220px] max-w-[320px]">
+        {payload
+          .filter((p) => (p.value ?? 0) > 0)
+          .sort((a, b) => b.value - a.value)
+          .map((p) => {
+            const idx = seriesKeys.indexOf(p.name);
+            return (
+              <div key={p.name} className="flex items-center gap-2 text-[11px] font-mono">
+                <span className="h-2 w-2 rounded-full shrink-0" style={{ backgroundColor: seriesColor(p.name, idx >= 0 ? idx : 0) }} />
+                <span className="text-muted-foreground truncate">{seriesLabel(p.name)}</span>
+                <span className="ml-auto text-foreground tabular-nums">{fmt$(p.value)}</span>
+              </div>
+            );
+          })}
+      </div>
+    </div>
+  );
+}
 
 function CostContribution({ attributions }: { attributions: AttributionRow[] }) {
   const map = new Map<string, number>();

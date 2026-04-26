@@ -193,6 +193,19 @@ export interface RepoSyncResult {
   cost_records: number;
 }
 
+export interface PRImpact {
+  pr_number: number;
+  repo: string | null;
+  title: string | null;
+  total_delta_usd: number;
+  n_commits: number;
+  confidence: string;
+  bucket: string;
+  earliest_hour: string | null;
+  commit_shas: string[];
+  authors: string[];
+}
+
 // Attribution engine (M6)
 
 export type Confidence = "HIGH" | "MEDIUM" | "LOW" | "N/A";
@@ -291,6 +304,10 @@ export const api = {
       req<CommitAttributionDetail>(`/attributions/${encodeURIComponent(commitSha)}`, signal ? { signal } : undefined),
     spendSummary: (range: string = "30d", signal?: AbortSignal) =>
       req<SpendSummaryData>(`/spend-summary?range=${range}`, signal ? { signal } : undefined),
+    prs: (range: string = "30d", repo?: string, signal?: AbortSignal) => {
+      const qs = new URLSearchParams({ range, ...(repo ? { repo } : {}) }).toString();
+      return req<PRImpact[]>(`/prs?${qs}`, signal ? { signal } : undefined);
+    },
   },
   repos: {
     list: (signal?: AbortSignal) => req<ConnectedRepo[]>("/repos", signal ? { signal } : undefined),

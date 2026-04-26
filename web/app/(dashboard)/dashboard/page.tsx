@@ -13,6 +13,7 @@ import {
 import {
   api,
   type AttributionRow,
+  type PRImpact,
   type ServiceCostSummary,
   type SpendSummaryData,
 } from "@/lib/api";
@@ -311,20 +312,13 @@ function DashboardContent() {
       </Section>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        <Section
-          title="Commits driving cost"
-          subtitle={`${commits.length} attributed in ${rangeMeta.label === "All" ? "all time" : "last " + rangeMeta.label}`}
+        <CommitsAndPRsPanel
+          commits={commits}
+          range={range}
+          repo={selectedRepo}
+          rangeLabel={rangeMeta.label}
           className="lg:col-span-2"
-          dense
-        >
-          {commits.length === 0 ? (
-            <EmptyChart message="No commit-attributed cost yet. New deploys with optimis:commit_sha tags appear here." />
-          ) : (
-            <div>
-              {commits.map((c) => <CommitRow key={c.sha} c={c} />)}
-            </div>
-          )}
-        </Section>
+        />
 
         <div className="space-y-5">
           <Section
@@ -552,6 +546,125 @@ function prettyAwsCode(code: string): string {
     .replace(/^AWS/, "")
     .replace(/^aws/, "")
     .replace(/([a-z])([A-Z])/g, "$1 $2");
+}
+
+function CommitsAndPRsPanel({
+  commits, range, repo, rangeLabel, className = "",
+}: {
+  commits: CommitImpact[];
+  range: string;
+  repo: string | null;
+  rangeLabel: string;
+  className?: string;
+}) {
+  const [tab, setTab] = useState<"commits" | "prs">("commits");
+  const [prs, setPrs] = useState<PRImpact[] | null>(null);
+  const [loadingPrs, setLoadingPrs] = useState(false);
+
+  useEffect(() => {
+    if (tab !== "prs" || prs !== null) return;
+    setLoadingPrs(true);
+    const controller = new AbortController();
+    api.attributions.prs(range, repo ?? undefined, controller.signal)
+      .then(setPrs)
+      .catch((e) => {
+        if (e instanceof DOMException && e.name === "AbortError") return;
+        setPrs([]);
+      })
+      .finally(() => setLoadingPrs(false));
+    return () => controller.abort();
+  }, [tab, range, repo, prs]);
+
+  // Reset PRs cache when range / repo change
+  useEffect(() => { setPrs(null); }, [range, repo]);
+
+  const subtitle = tab === "commits"
+    ? `${commits.length} attributed in ${rangeLabel === "All" ? "all time" : "last " + rangeLabel}`
+    : `${prs?.length ?? "…"} attributed in ${rangeLabel === "All" ? "all time" : "last " + rangeLabel}`;
+
+  return (
+    <section className={`bg-card rounded-[var(--radius)] border border-border overflow-hidden animate-fade-in-up stagger-4 ${className}`}>
+      <div className="h-px bg-gradient-to-r from-primary/40 via-accent-secondary/10 to-transparent" />
+      <div className="px-5 py-3 border-b border-border flex items-center justify-between gap-4">
+        <div>
+          <p className="text-sm font-medium text-foreground">
+            {tab === "commits" ? "Commits driving cost" : "Pull requests driving cost"}
+          </p>
+          <p className="text-[11px] text-muted-foreground font-mono mt-0.5">{subtitle}</p>
+        </div>
+        <div className="inline-flex rounded-[var(--radius-sm)] border border-border bg-muted/20 overflow-hidden">
+          {(["commits", "prs"] as const).map((t) => (
+            <button
+              key={t}
+              onClick={() => setTab(t)}
+              className={`px-3 py-1 text-[11px] font-mono uppercase tracking-wider transition-colors ${
+                t === tab ? "bg-primary/10 text-primary" : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {t === "commits" ? "Commits" : "PRs"}
+            </button>
+          ))}
+        </div>
+      </div>
+      {tab === "commits" ? (
+        commits.length === 0 ? (
+          <EmptyChart message="No commit-attributed cost yet. New deploys with optimis:commit_sha tags appear here." />
+        ) : (
+          <div>{commits.map((c) => <CommitRow key={c.sha} c={c} />)}</div>
+        )
+      ) : (
+        loadingPrs ? (
+          <div className="px-5 py-12 text-center text-xs text-muted-foreground font-mono animate-pulse">Loading PRs…</div>
+        ) : !prs || prs.length === 0 ? (
+          <EmptyChart message="No PR-attributed cost in this window. PRs that merge with optimis:commit_sha tags will appear here." />
+        ) : (
+          <div>{prs.map((p) => <PRRow key={`${p.repo}-${p.pr_number}`} p={p} />)}</div>
+        )
+      )}
+    </section>
+  );
+}
+
+function PRRow({ p }: { p: PRImpact }) {
+  return (
+    <div className="grid grid-cols-12 gap-4 px-5 py-3.5 border-b border-border last:border-b-0 row-hover">
+      <div className="col-span-7 min-w-0">
+        <div className="flex items-center gap-2 mb-1">
+          <span className="text-[11px] font-mono text-primary">#{p.pr_number}</span>
+          <span className="text-[10px] font-mono text-muted-foreground">{p.repo}</span>
+        </div>
+        <p className="text-sm text-foreground truncate">{p.title ?? "—"}</p>
+        <p className="text-[11px] text-muted-foreground font-mono mt-0.5">
+          {p.authors.join(", ") || "unknown"} · {p.n_commits} commit{p.n_commits !== 1 ? "s" : ""}
+          {p.earliest_hour && ` · ${fmtRelative(p.earliest_hour)}`}
+        </p>
+      </div>
+      <div className="col-span-3 flex flex-col items-start justify-center">
+        <span className="text-[10px] text-muted-foreground font-mono uppercase tracking-wider">
+          cause: <span className="text-foreground/80">{BUCKET_LABEL[p.bucket] ?? p.bucket}</span>
+        </span>
+        <span
+          className={`text-[10px] font-mono uppercase tracking-wider ${
+            p.confidence === "HIGH" ? "text-primary" :
+            p.confidence === "MEDIUM" ? "text-warning" :
+            "text-muted-foreground"
+          }`}
+        >
+          {p.confidence} confidence
+        </span>
+      </div>
+      <div className="col-span-2 flex items-center justify-end">
+        <span
+          className={`text-base font-mono font-semibold tabular-nums ${
+            p.total_delta_usd > 0 ? "text-foreground" :
+            p.total_delta_usd < 0 ? "text-primary" : "text-muted-foreground"
+          }`}
+        >
+          {p.total_delta_usd > 0 ? "+" : ""}{fmtMoney(p.total_delta_usd, 4)}
+        </span>
+      </div>
+    </div>
+  );
 }
 
 function CommitRow({ c }: { c: CommitImpact }) {

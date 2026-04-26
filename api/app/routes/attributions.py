@@ -220,6 +220,110 @@ def spend_summary(
     )
 
 
+class PRImpact(BaseModel):
+    pr_number: int
+    repo: str | None
+    title: str | None
+    total_delta_usd: float
+    n_commits: int
+    confidence: str
+    bucket: str
+    earliest_hour: datetime | None
+    commit_shas: list[str]
+    authors: list[str]
+
+
+@router.get("/prs", response_model=list[PRImpact])
+def list_prs(
+    range: str = Query("30d", pattern="^(\\d+d|all)$"),
+    repo: str | None = Query(None),
+    db: Client = Depends(get_db),
+    org_id: str = Depends(get_current_org),
+):
+    """Aggregate commit_attributions by pr_number. Useful for teams that want
+    a per-PR cost-impact view rather than per-commit."""
+    w_start, w_end, _ = _window_for_range(range)
+    q = (
+        db.table("commit_attributions")
+        .select("commit_sha,cost_delta_usd,confidence,bucket,hour")
+        .eq("org_id", org_id)
+        .gte("hour", w_start.isoformat())
+        .lt("hour", w_end.isoformat())
+    )
+    rows = q.execute().data or []
+    if not rows:
+        return []
+
+    shas = sorted({r["commit_sha"] for r in rows if r.get("commit_sha")})
+    commit_meta: dict[str, dict] = {}
+    for i in range(0, len(shas), 100):
+        chunk = shas[i:i + 100]
+        cm = (
+            db.table("commits")
+            .select("sha,author,message,pr_number,repo")
+            .in_("sha", chunk)
+            .execute()
+            .data or []
+        )
+        for c in cm:
+            commit_meta[c["sha"]] = c
+
+    pr_groups: dict[tuple[int, str | None], dict] = {}
+    for r in rows:
+        sha = r.get("commit_sha")
+        if not sha:
+            continue
+        meta = commit_meta.get(sha) or {}
+        pr_num = meta.get("pr_number")
+        if pr_num is None:
+            continue
+        if repo and meta.get("repo") != repo:
+            continue
+        key = (pr_num, meta.get("repo"))
+        g = pr_groups.setdefault(key, {
+            "pr_number": pr_num,
+            "repo": meta.get("repo"),
+            "title": (meta.get("message") or "").splitlines()[0] if meta.get("message") else None,
+            "total_delta_usd": 0.0,
+            "n_commits": 0,
+            "confidence": "N/A",
+            "bucket": "C",
+            "earliest_hour": None,
+            "commit_shas": set(),
+            "authors": set(),
+        })
+        g["total_delta_usd"] += float(r["cost_delta_usd"])
+        g["commit_shas"].add(sha)
+        if meta.get("author"):
+            g["authors"].add(meta["author"])
+        if CONFIDENCE_RANK.get(r["confidence"], 0) > CONFIDENCE_RANK.get(g["confidence"], 0):
+            g["confidence"] = r["confidence"]
+        if r["bucket"] == "A":
+            g["bucket"] = "A"
+        elif r["bucket"] == "B" and g["bucket"] not in ("A",):
+            g["bucket"] = "B"
+        h = datetime.fromisoformat(r["hour"].replace("Z", "+00:00")) if isinstance(r["hour"], str) else r["hour"]
+        if g["earliest_hour"] is None or h < g["earliest_hour"]:
+            g["earliest_hour"] = h
+
+    out = []
+    for g in pr_groups.values():
+        out.append(PRImpact(
+            pr_number=g["pr_number"],
+            repo=g["repo"],
+            title=g["title"],
+            total_delta_usd=round(g["total_delta_usd"], 6),
+            n_commits=len(g["commit_shas"]),
+            confidence=g["confidence"],
+            bucket=g["bucket"],
+            earliest_hour=g["earliest_hour"],
+            commit_shas=sorted(g["commit_shas"]),
+            authors=sorted(g["authors"]),
+        ))
+    out.sort(key=lambda p: abs(p.total_delta_usd), reverse=True)
+    return out
+
+
 @router.get("/attributions/{commit_sha}", response_model=CommitAttributionDetail)
 def attribution_detail(
     commit_sha: str,
