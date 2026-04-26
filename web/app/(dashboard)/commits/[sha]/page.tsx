@@ -347,8 +347,11 @@ function CommitDetailPageContent({ params }: { params: Promise<{ sha: string }> 
         <CostContribution attributions={detail.attributions} />
       </div>
 
-      <ServiceBreakdown attributions={detail.attributions} />
-      <ResourceBreakdown attributions={detail.attributions} />
+      <ServiceBreakdown attributions={detail.attributions} lifecycle={detail.resource_lifecycle} />
+      <ResourceBreakdown attributions={detail.attributions} lifecycle={detail.resource_lifecycle} />
+      {detail.destroyed_resources && detail.destroyed_resources.length > 0 && (
+        <DestroyedResources items={detail.destroyed_resources} />
+      )}
     </div>
   );
 }
@@ -516,7 +519,49 @@ function groupByService(attrs: AttributionRow[]): ServiceGroup[] {
   });
 }
 
-function ServiceBreakdown({ attributions }: { attributions: AttributionRow[] }) {
+type Lifecycle = Record<string, { last_billed_hour: string; billing_active: boolean; gap_hours: number }>;
+
+function DestroyedBadge({ lifecycle, resourceId }: { lifecycle?: Lifecycle; resourceId: string }) {
+  const l = lifecycle?.[resourceId];
+  if (!l || l.billing_active) return null;
+  const days = Math.floor(l.gap_hours / 24);
+  const lastSeen = new Date(l.last_billed_hour).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return (
+    <span
+      className="inline-flex items-center gap-1 px-1.5 py-px rounded-[var(--radius-sm)] bg-warning/10 border border-warning/30 text-[9px] font-mono uppercase tracking-wider text-warning ml-2"
+      title={`Last billed ${lastSeen} (${days}d ago). The resource is no longer in your AWS bill — destroyed via cdk destroy / terraform destroy or otherwise removed.`}
+    >
+      destroyed · last seen {lastSeen}
+    </span>
+  );
+}
+
+function DestroyedResources({ items }: { items: string[] }) {
+  return (
+    <div className="bg-warning/5 border border-warning/20 rounded-[var(--radius)] p-5 animate-fade-in-up">
+      <div className="flex items-center gap-2 mb-3">
+        <AlertTriangle className="h-4 w-4 text-warning" />
+        <p className="text-sm font-medium text-foreground">
+          Resources this commit destroyed
+        </p>
+      </div>
+      <p className="text-[11px] text-muted-foreground font-mono mb-3 leading-relaxed">
+        These resources were explicitly deleted during this commit&apos;s deploy (CFN
+        <code> DELETE_COMPLETE</code> events). Their cost stops here.
+      </p>
+      <div className="space-y-1">
+        {items.map((rid) => (
+          <div key={rid} className="text-xs font-mono text-foreground">
+            <span className="text-warning">−</span> {prettyResource(rid)}
+            <span className="text-muted-foreground/60 ml-2">{rid}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ServiceBreakdown({ attributions, lifecycle }: { attributions: AttributionRow[]; lifecycle?: Lifecycle }) {
   const groups = groupByService(attributions);
   const userServices = groups.filter((g) => g.isUserService);
   const awsServices = groups.filter((g) => !g.isUserService);
@@ -533,7 +578,7 @@ function ServiceBreakdown({ attributions }: { attributions: AttributionRow[] }) 
             </p>
           </div>
           <div>
-            {userServices.map((g) => <ServiceGroupRow key={g.name} g={g} />)}
+            {userServices.map((g) => <ServiceGroupRow key={g.name} g={g} lifecycle={lifecycle} />)}
           </div>
         </div>
       )}
@@ -548,7 +593,7 @@ function ServiceBreakdown({ attributions }: { attributions: AttributionRow[] }) 
             </p>
           </div>
           <div>
-            {awsServices.map((g) => <ServiceGroupRow key={g.name} g={g} />)}
+            {awsServices.map((g) => <ServiceGroupRow key={g.name} g={g} lifecycle={lifecycle} />)}
           </div>
         </div>
       )}
@@ -556,7 +601,7 @@ function ServiceBreakdown({ attributions }: { attributions: AttributionRow[] }) 
   );
 }
 
-function ServiceGroupRow({ g }: { g: ServiceGroup }) {
+function ServiceGroupRow({ g, lifecycle }: { g: ServiceGroup; lifecycle?: Lifecycle }) {
   const [open, setOpen] = useState(false);
   const resources = Array.from(g.resources.entries()).sort(
     (a, b) => Math.abs(b[1].total) - Math.abs(a[1].total),
@@ -590,8 +635,9 @@ function ServiceGroupRow({ g }: { g: ServiceGroup }) {
           {resources.map(([rid, info]) => (
             <div key={rid} className="grid grid-cols-12 gap-4 px-8 py-2.5 border-b border-border/40 last:border-b-0">
               <div className="col-span-8 min-w-0">
-                <p className="text-xs font-mono text-foreground truncate" title={rid}>
-                  {prettyResource(rid)}
+                <p className="text-xs font-mono text-foreground truncate flex items-center" title={rid}>
+                  <span className="truncate">{prettyResource(rid)}</span>
+                  <DestroyedBadge lifecycle={lifecycle} resourceId={rid} />
                 </p>
                 <p className="text-[10px] font-mono text-muted-foreground/70 truncate mt-0.5">{rid}</p>
               </div>
@@ -609,7 +655,7 @@ function ServiceGroupRow({ g }: { g: ServiceGroup }) {
   );
 }
 
-function ResourceBreakdown({ attributions }: { attributions: AttributionRow[] }) {
+function ResourceBreakdown({ attributions, lifecycle }: { attributions: AttributionRow[]; lifecycle?: Lifecycle }) {
   // Per-resource totals across all hours, ordered by impact
   const map = new Map<string, { total: number; hours: number; service_tag: string | null }>();
   for (const a of attributions) {
@@ -640,8 +686,9 @@ function ResourceBreakdown({ attributions }: { attributions: AttributionRow[] })
           {rows.slice(0, 25).map(([rid, info]) => (
             <tr key={rid} className="border-b border-border last:border-b-0 row-hover">
               <td className="px-5 py-2.5 min-w-0">
-                <p className="text-xs font-mono text-foreground truncate" title={rid}>
-                  {prettyResource(rid)}
+                <p className="text-xs font-mono text-foreground truncate flex items-center" title={rid}>
+                  <span className="truncate">{prettyResource(rid)}</span>
+                  <DestroyedBadge lifecycle={lifecycle} resourceId={rid} />
                 </p>
                 <p className="text-[10px] font-mono text-muted-foreground/60 truncate mt-0.5">
                   {info.service_tag ?? "untagged"} · {info.hours} hour{info.hours !== 1 ? "s" : ""}

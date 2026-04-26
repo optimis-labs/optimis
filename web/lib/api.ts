@@ -257,6 +257,8 @@ export interface CommitAttributionDetail {
   plausible_candidates: string[];
   attributions: AttributionRow[];
   timeline: { resource_id: string; hour: string; cost_usd: number }[];
+  resource_lifecycle?: Record<string, { last_billed_hour: string; billing_active: boolean; gap_hours: number }>;
+  destroyed_resources?: string[];
 }
 
 // ── API client ─────────────────────────────────────────────────────────────

@@ -79,6 +79,12 @@ class CommitAttributionDetail(BaseModel):
     plausible_candidates: list[str]
     attributions: list[AttributionRow]
     timeline: list[dict[str, Any]]  # [{hour, cost_usd}]
+    # Per-resource lifecycle metadata (CUR-derived):
+    #   resource_id → {last_billed_hour, billing_active}
+    resource_lifecycle: dict[str, dict[str, Any]] = {}
+    # Resources that were explicitly destroyed during this commit's deploys
+    # (from CFN DELETE_COMPLETE events in iac_changes).
+    destroyed_resources: list[str] = []
 
 
 # ---------------------------------------------------------------------------
@@ -416,6 +422,53 @@ def attribution_detail(
                 timeline.append({"resource_id": rid, "hour": rc["hour"], "cost_usd": float(rc["cost_usd"])})
     timeline.sort(key=lambda x: x["hour"])
 
+    # Lifecycle: for each touched resource_id, find the latest billed hour.
+    # If it's > 24h old, flag as destroyed.
+    now = datetime.now(tz=timezone.utc)
+    lifecycle: dict[str, dict] = {}
+    for i in range(0, len(resource_ids), 50):
+        chunk = resource_ids[i:i + 50]
+        rows = (
+            db.table("resource_costs")
+            .select("resource_id,hour")
+            .in_("resource_id", chunk)
+            .order("hour", desc=True)
+            .execute()
+            .data or []
+        )
+        # Group by resource_id, take max hour
+        for r in rows:
+            rid = r["resource_id"]
+            h = datetime.fromisoformat(r["hour"].replace("Z", "+00:00")) if isinstance(r["hour"], str) else r["hour"]
+            if rid not in lifecycle or h > lifecycle[rid]["last_billed_hour"]:
+                lifecycle[rid] = {"last_billed_hour": h}
+    for rid, meta in lifecycle.items():
+        gap_hours = (now - meta["last_billed_hour"]).total_seconds() / 3600
+        meta["last_billed_hour"] = meta["last_billed_hour"].isoformat()
+        meta["billing_active"] = gap_hours < 24
+        meta["gap_hours"] = round(gap_hours, 1)
+
+    # Destroyed resources from this commit's deploy manifests' iac_changes.
+    deploys_for_commit = (
+        db.table("deploys")
+        .select("iac_changes,deployed_resources")
+        .eq("commit_sha", commit_sha)
+        .eq("org_id", org_id)
+        .execute()
+        .data or []
+    )
+    destroyed: set[str] = set()
+    for d in deploys_for_commit:
+        changes = d.get("iac_changes") or []
+        deployed = {r.get("id") for r in (d.get("deployed_resources") or []) if r.get("id")}
+        for ch in changes:
+            if ch.get("action") == "delete":
+                # iac_changes uses logical names; cross-reference to deployed_resources for ARNs
+                name = ch.get("name")
+                # If we can find an ARN containing the logical name, that's our id; else use name.
+                match = next((rid for rid in deployed if name and name in rid), None)
+                destroyed.add(match or name)
+
     return CommitAttributionDetail(
         commit_sha=commit_sha,
         author=c.get("author"),
@@ -431,4 +484,6 @@ def attribution_detail(
         plausible_candidates=candidates,
         attributions=attrs,
         timeline=timeline,
+        resource_lifecycle=lifecycle,
+        destroyed_resources=sorted(destroyed),
     )
