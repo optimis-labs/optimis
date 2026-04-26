@@ -51,6 +51,10 @@ TAG_SERVICE_KEY = "user_optimis_service"
 def _connect_duckdb() -> duckdb.DuckDBPyConnection:
     """Open an in-memory DuckDB with httpfs + S3 creds wired via secret."""
     con = duckdb.connect(":memory:")
+    # Vercel container has a read-only home dir; INSTALL httpfs needs a
+    # writable extension cache. /tmp is the only reliably-writable path.
+    con.execute("SET home_directory='/tmp'")
+    con.execute("SET extension_directory='/tmp/duckdb_extensions'")
     con.execute("INSTALL httpfs")
     con.execute("LOAD httpfs")
     # CREATE SECRET is the supported way to pass S3 creds in DuckDB 1.x —

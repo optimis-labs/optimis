@@ -30,7 +30,7 @@ from typing import Any
 from supabase import Client
 
 
-MIN_DELTA_USD = 1.0          # noise floor — skip anything below this
+MIN_DELTA_USD = 0.0          # noise floor disabled — small accounts need every row
 SPLIT_PATH_WINDOW = timedelta(hours=0)   # Path 1 works row-by-row
 IAC_LOOKBACK = timedelta(hours=24)
 DEPLOY_LOOKBACK = timedelta(hours=3)

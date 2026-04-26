@@ -163,7 +163,7 @@ def ingest_deploy(
         missing = [sid for sid in body.services_touched if sid not in existing_ids]
         if missing:
             db.table("services").insert([
-                {"id": sid, "name": sid, "team": "unknown"}
+                {"id": sid, "name": sid, "team": "unknown", "org_id": org_id}
                 for sid in missing
             ]).execute()
 

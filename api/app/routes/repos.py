@@ -31,17 +31,24 @@ def list_repos(org_id: str = Depends(get_current_org), db: Client = Depends(get_
 
 @router.post("/repos", response_model=ConnectedRepoOut, status_code=201)
 def connect_repo(body: ConnectRepoRequest, org_id: str = Depends(get_current_org), db: Client = Depends(get_db), github_token: str | None = Depends(get_github_token)):
-    exists = (
+    # Globally unique: a GitHub repo can only be connected to one Optimis org.
+    # Prevents `_lookup_org_id_for_repo` ambiguity when ingest events arrive.
+    existing = (
         db.table("connected_repos")
-        .select("id")
-        .eq("org_id", org_id)
+        .select("id,org_id")
         .eq("github_full_name", body.github_full_name)
-        .maybe_single()
+        .limit(1)
         .execute()
+        .data
     )
-    exists_data = exists.data if exists else None
-    if exists_data:
-        raise HTTPException(409, f"Repo '{body.github_full_name}' already connected")
+    if existing:
+        if existing[0]["org_id"] == org_id:
+            raise HTTPException(409, f"Repo '{body.github_full_name}' already connected")
+        raise HTTPException(
+            409,
+            f"Repo '{body.github_full_name}' is already connected to another Optimis organization. "
+            "Each repo can only be connected to one organization at a time.",
+        )
     res = db.table("connected_repos").insert({
         "org_id": org_id,
         "github_full_name": body.github_full_name,
