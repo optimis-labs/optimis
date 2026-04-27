@@ -535,7 +535,20 @@ function groupByService(attrs: AttributionRow[]): ServiceGroup[] {
   });
 }
 
-type Lifecycle = Record<string, { last_billed_hour: string; billing_active: boolean; gap_hours: number }>;
+type Lifecycle = Record<string, {
+  last_billed_hour?: string;
+  billing_active?: boolean;
+  gap_hours?: number;
+  lineage?: {
+    introduced_by_commit_sha?: string | null;
+    introduced_commit_message?: string | null;
+    last_modified_by_commit_sha?: string | null;
+    last_modified_commit_message?: string | null;
+    file_path?: string | null;
+    line?: number | null;
+    construct_id?: string | null;
+  };
+}>;
 
 function LineageLine({ lifecycle, resourceId }: { lifecycle?: Lifecycle; resourceId: string }) {
   const lin = lifecycle?.[resourceId]?.lineage;
@@ -573,7 +586,7 @@ function LineageLine({ lifecycle, resourceId }: { lifecycle?: Lifecycle; resourc
 
 function DestroyedBadge({ lifecycle, resourceId }: { lifecycle?: Lifecycle; resourceId: string }) {
   const l = lifecycle?.[resourceId];
-  if (!l || l.billing_active) return null;
+  if (!l || l.billing_active || l.gap_hours == null || !l.last_billed_hour) return null;
   const days = Math.floor(l.gap_hours / 24);
   const lastSeen = new Date(l.last_billed_hour).toLocaleDateString(undefined, { month: "short", day: "numeric" });
   return (
