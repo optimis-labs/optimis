@@ -44,9 +44,14 @@ See also: [roadmap.md](roadmap.md)
 - **ECS catalog-worker IPs:** `3.235.196.183`, `54.205.183.230`
 - **ECS inventory-reconciler IPs:** `3.239.225.91`, `3.83.50.76`
 
-VPS traffic command (run on `prediction-market-bots` as user `ben`):
+VPS traffic command (run on `prediction-market-bots` as user `ben`). Use env vars to avoid line-wrap issues:
 ```bash
-nohup python3 -u load_test.py --api-url https://ho0tadix0f.execute-api.us-east-1.amazonaws.com --pattern all --duration 86400 --ecs-catalog-ips 3.235.196.183,54.205.183.230 --ecs-reconciler-ips 3.239.225.91,3.83.50.76 > traffic.log 2>&1 &
+export RIPS="3.239.225.91,3.83.50.76"
+export CIPS="3.235.196.183,54.205.183.230"
+export URL="https://ho0tadix0f.execute-api.us-east-1.amazonaws.com"
+kill $(pgrep -f load_test) 2>/dev/null
+nohup python3 -u load_test.py --api-url $URL --pattern all --duration 86400 --ecs-catalog-ips $CIPS --ecs-reconciler-ips $RIPS > traffic.log 2>&1 &
+sleep 3 && tail traffic.log
 ```
 
 Note: ECS IPs change if tasks are replaced — grab fresh ones from AWS Console → ECS → cluster → Tasks → Networking tab.
