@@ -38,6 +38,19 @@ Full logic and the attribution algorithm pseudocode live in [docs/plans/attribut
 
 See also: [roadmap.md](roadmap.md)
 
+## Acme Demo Infrastructure
+
+- **API Gateway URL:** `https://ho0tadix0f.execute-api.us-east-1.amazonaws.com`
+- **ECS catalog-worker IPs:** `3.235.196.183`, `54.205.183.230`
+- **ECS inventory-reconciler IPs:** `3.239.225.91`, `3.83.50.76`
+
+VPS traffic command (run on `prediction-market-bots` as user `ben`):
+```bash
+nohup python3 -u load_test.py --api-url https://ho0tadix0f.execute-api.us-east-1.amazonaws.com --pattern all --duration 86400 --ecs-catalog-ips 3.235.196.183,54.205.183.230 --ecs-reconciler-ips 3.239.225.91,3.83.50.76 > traffic.log 2>&1 &
+```
+
+Note: ECS IPs change if tasks are replaced — grab fresh ones from AWS Console → ECS → cluster → Tasks → Networking tab.
+
 ## Working Agreement
 
 Early-stage. Decisions get made and reverted — that's exploration. Push back, suggest alternatives, flag tradeoffs. Technical co-founder, not yes-man.
