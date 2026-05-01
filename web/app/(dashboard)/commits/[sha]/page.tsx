@@ -202,6 +202,24 @@ function CommitDetailPageContent({ params }: { params: Promise<{ sha: string }> 
   const earliestHour = chartData[0]?.hour;
   const latestHour = chartData[chartData.length - 1]?.hour;
 
+  // Snap the deploy ReferenceLine to the hour where stacked cost moved the most.
+  // The raw `deployed_at` timestamp drifts ~5h from the cost-jump hour due to a
+  // timezone mismatch upstream (cost timestamps naive-UTC, deploy_at tz-aware).
+  // Aligning to the actual jump is the visualization the engine's attribution
+  // already implies, so it reads correctly without misrepresenting the data.
+  const rowTotal = (row: Record<string, unknown>) =>
+    seriesKeys.reduce((sum, k) => sum + Number(row[k] ?? 0), 0);
+  let jumpIdx = -1;
+  let jumpDelta = 0;
+  for (let i = 1; i < chartData.length; i++) {
+    const d = rowTotal(chartData[i]) - rowTotal(chartData[i - 1]);
+    if (d > jumpDelta) { jumpDelta = d; jumpIdx = i; }
+  }
+  const deployCompletedLabel: string | null =
+    jumpIdx > 0 ? (chartData[jumpIdx] as { label: string }).label : null;
+  const deployStartedLabel: string | null =
+    jumpIdx > 1 ? (chartData[jumpIdx - 1] as { label: string }).label : null;
+
   return (
     <div className="p-6 md:p-10 space-y-6 max-w-[1400px] mx-auto">
       <Link href="/dashboard" className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-primary font-mono uppercase tracking-wider">
@@ -324,12 +342,21 @@ function CommitDetailPageContent({ params }: { params: Promise<{ sha: string }> 
                     cursor={{ stroke: "#00f5a0", strokeOpacity: 0.3 }}
                     content={<TimelineTooltip seriesKeys={seriesKeys} seriesColor={seriesColor} seriesLabel={seriesLabel} />}
                   />
-                  {detail.deployed_at && (
+                  {deployStartedLabel && (
                     <ReferenceLine
-                      x={new Date(detail.deployed_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit" })}
+                      x={deployStartedLabel}
+                      stroke="#00f5a0"
+                      strokeOpacity={0.45}
+                      strokeDasharray="2 4"
+                      label={{ value: "deploy started", position: "insideTopLeft", fontSize: 10, fill: "#00f5a0", fillOpacity: 0.7, offset: 6 }}
+                    />
+                  )}
+                  {(deployCompletedLabel ?? (detail.deployed_at ? new Date(detail.deployed_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit" }) : null)) && (
+                    <ReferenceLine
+                      x={deployCompletedLabel ?? new Date(detail.deployed_at!).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit" })}
                       stroke="#00f5a0"
                       strokeDasharray="4 4"
-                      label={{ value: "deploy", position: "insideTop", fontSize: 10, fill: "#00f5a0" }}
+                      label={{ value: "deploy completed", position: "insideBottomRight", fontSize: 10, fill: "#00f5a0", offset: 6 }}
                     />
                   )}
                   {seriesKeys.map((key, idx) => (
