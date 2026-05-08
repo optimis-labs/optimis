@@ -276,7 +276,7 @@ export interface CommitAttributionDetail {
 
 // ── API client ─────────────────────────────────────────────────────────────
 
-export const api = {
+const realApi = {
   auth: {
     me: () => req<UserInfo>("/me"),
   },
@@ -342,3 +342,11 @@ export const api = {
     status: (signal?: AbortSignal) => req<{ connected: boolean }>("/aws/status", signal ? { signal } : undefined),
   },
 };
+
+// Demo mode: short-circuit every fetch with hand-crafted fixtures.
+// Toggled via NEXT_PUBLIC_DEMO_MODE=1 in .env.local. The shim is typed to
+// match `realApi` exactly; if a new endpoint is added, both must stay in sync.
+import { demoApi } from "@/lib/demo/fixtures";
+
+const DEMO_MODE = process.env.NEXT_PUBLIC_DEMO_MODE === "1";
+export const api: typeof realApi = DEMO_MODE ? (demoApi as typeof realApi) : realApi;

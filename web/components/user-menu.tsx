@@ -14,6 +14,11 @@ export function UserMenu() {
   const initial = (user.email?.[0] ?? "U").toUpperCase();
 
   async function handleSignOut() {
+    if (process.env.NEXT_PUBLIC_DEMO_MODE === "1") {
+      document.cookie = "optimis-demo-session=; path=/; max-age=0; samesite=lax";
+      window.location.href = "/login";
+      return;
+    }
     const supabase = createClient();
     await supabase.auth.signOut();
     window.location.href = "/login";

@@ -2,6 +2,25 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 export async function updateSession(request: NextRequest) {
+  // Demo mode: skip Supabase entirely. A presence-only cookie
+  // `optimis-demo-session` stands in for an authenticated session — set by the
+  // login page's GitHub button and cleared by sign-out.
+  if (process.env.NEXT_PUBLIC_DEMO_MODE === "1") {
+    const hasSession = request.cookies.get("optimis-demo-session")?.value === "1";
+    const isAuthPage = request.nextUrl.pathname === "/login";
+    if (isAuthPage && hasSession) {
+      const url = request.nextUrl.clone();
+      url.pathname = "/dashboard";
+      return NextResponse.redirect(url);
+    }
+    if (!isAuthPage && !hasSession) {
+      const url = request.nextUrl.clone();
+      url.pathname = "/login";
+      return NextResponse.redirect(url);
+    }
+    return NextResponse.next({ request });
+  }
+
   let supabaseResponse = NextResponse.next({ request });
 
   const supabase = createServerClient(

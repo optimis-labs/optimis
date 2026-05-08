@@ -58,42 +58,14 @@ function TopNavContent() {
       <div className="h-px bg-gradient-to-r from-primary/40 via-accent-secondary/15 to-transparent" />
       <div className="h-full px-6 flex items-center gap-6">
         <Link href="/dashboard" className="flex items-center group">
-          <svg
-            width="220"
-            height="44"
-            viewBox="0 0 600 200"
-            xmlns="http://www.w3.org/2000/svg"
-            aria-label="optimis"
-          >
-            <defs>
-              <filter id="glow-wordmark" x="-50%" y="-50%" width="200%" height="200%">
-                <feGaussianBlur stdDeviation="4" result="coloredBlur"/>
-                <feMerge>
-                  <feMergeNode in="coloredBlur"/>
-                  <feMergeNode in="SourceGraphic"/>
-                </feMerge>
-              </filter>
-            </defs>
-            <polyline
-              points="20,100 80,100 100,100 120,40 140,160 160,90 180,100 220,100"
-              fill="none"
-              stroke="#00f5a0"
-              strokeWidth="4"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              filter="url(#glow-wordmark)"
-            />
-            <text
-              x="240"
-              y="120"
-              fontFamily="Georgia, 'Times New Roman', serif"
-              fontSize="72"
-              fill="#e6e6e6"
-              letterSpacing="2"
-            >
-              optimis
-            </text>
-          </svg>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/optimis-logo.png"
+            alt="optimis"
+            width={150}
+            height={46}
+            className="h-9 w-auto"
+          />
         </Link>
 
         {accessToken && repos.length > 0 && (

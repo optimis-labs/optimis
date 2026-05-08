@@ -11,8 +11,18 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
 
   const supabase = createClient();
+  const demoMode = process.env.NEXT_PUBLIC_DEMO_MODE === "1";
+
+  function setDemoSession() {
+    document.cookie = "optimis-demo-session=1; path=/; max-age=86400; samesite=lax";
+  }
 
   async function handleGitHub() {
+    if (demoMode) {
+      setDemoSession();
+      window.location.href = "/dashboard";
+      return;
+    }
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "github",
       options: {
@@ -27,6 +37,12 @@ export default function LoginPage() {
     e.preventDefault();
     setLoading(true);
     setError(null);
+
+    if (demoMode) {
+      setDemoSession();
+      window.location.href = "/dashboard";
+      return;
+    }
 
     const fn =
       mode === "login"
@@ -54,42 +70,14 @@ export default function LoginPage() {
       <div className="w-full max-w-sm">
         {/* Wordmark */}
         <div className="flex items-center justify-center mb-8">
-          <svg
-            width="280"
-            height="56"
-            viewBox="0 0 600 200"
-            xmlns="http://www.w3.org/2000/svg"
-            aria-label="optimis"
-          >
-            <defs>
-              <filter id="login-glow" x="-50%" y="-50%" width="200%" height="200%">
-                <feGaussianBlur stdDeviation="4" result="b" />
-                <feMerge>
-                  <feMergeNode in="b" />
-                  <feMergeNode in="SourceGraphic" />
-                </feMerge>
-              </filter>
-            </defs>
-            <polyline
-              points="20,100 80,100 100,100 120,40 140,160 160,90 180,100 220,100"
-              fill="none"
-              stroke="#00f5a0"
-              strokeWidth="4"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              filter="url(#login-glow)"
-            />
-            <text
-              x="240"
-              y="120"
-              fontFamily="Georgia, 'Times New Roman', serif"
-              fontSize="72"
-              fill="#e6e6e6"
-              letterSpacing="2"
-            >
-              optimis
-            </text>
-          </svg>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/optimis-logo.png"
+            alt="optimis"
+            width={260}
+            height={80}
+            className="h-16 w-auto"
+          />
         </div>
 
         <div className="bg-card rounded-[var(--radius)] border border-border p-6 relative overflow-hidden">
